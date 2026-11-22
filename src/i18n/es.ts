@@ -101,6 +101,7 @@ export const es = {
   privateNotice: 'Libreta privada: la IA solo corre en tu equipo; si no está disponible, anota a mano.',
   loadErrorDetail: 'No se pudo abrir la libreta ({code}).',
   renderError: 'Algo salió mal al mostrar esta pantalla. Recarga la página.',
+  offlineNotice: 'Sin conexión: puedes anotar a mano',
   loadError: 'No se pudo abrir la libreta en este dispositivo.',
 } as const;
 

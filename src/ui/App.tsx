@@ -268,6 +268,9 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           )}
         </div>
       </header>
+      <p class="offline" data-testid="offline-notice" role="status" hidden={online}>
+        {online ? '' : t('offlineNotice')}
+      </p>
       {isDemo && (
         <p class="banner" data-testid="demo-banner">
           {t('demoBanner')}

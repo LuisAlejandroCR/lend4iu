@@ -103,5 +103,6 @@ export const en: Record<MessageKey, string> = {
   privateNotice: 'Private notebook: AI runs only on your device; if unavailable, enter it by hand.',
   loadErrorDetail: 'Could not open the notebook ({code}).',
   renderError: 'Something went wrong showing this screen. Reload the page.',
+  offlineNotice: 'Offline: you can still enter entries by hand',
   loadError: 'Could not open the notebook on this device.',
 };

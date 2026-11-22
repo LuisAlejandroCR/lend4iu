@@ -5,6 +5,7 @@ import { App } from './ui/App.js';
 import './ui/styles.css';
 import { loadLang, makeT } from './i18n/index.js';
 import { openLedgerStore } from './storage/indexeddb.js';
+import { registerServiceWorker } from './ui/pwa.js';
 import { selectExtractor } from './ai/index.js';
 
 async function start(): Promise<void> {
@@ -28,3 +29,10 @@ async function start(): Promise<void> {
 }
 
 void start();
+
+registerServiceWorker({
+  prod: import.meta.env.PROD,
+  nav: navigator,
+  win: window,
+  loaded: document.readyState === 'complete',
+});
