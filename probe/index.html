@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- probe/index.html: standalone operator page (vite dev, /probe/) that produces P1/P2 and A10 evidence. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>lend4iu probe</title>
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; max-width: 760px; }
+      button { margin: 0 8px 8px 0; padding: 8px 12px; }
+      pre { background: #f3f3f3; padding: 12px; white-space: pre-wrap; word-break: break-word; }
+    </style>
+  </head>
+  <body>
+    <h1>lend4iu probe</h1>
+    <p>Fictional phrase only: <code>Fíele doce mil a doña Rosa</code></p>
+    <button id="avail">Check availability</button>
+    <button id="prepare">Prepare on-device model</button>
+    <button id="device">Run sample (PREFER_ON_DEVICE)</button>
+    <button id="cloud">Run sample (ONLY_IN_CLOUD)</button>
+    <pre id="out">ready</pre>
+    <script type="module" src="./probe.ts"></script>
+  </body>
+</html>

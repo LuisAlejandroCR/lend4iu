@@ -1,0 +1,33 @@
+{
+  "name": "lend4iu",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test": "vitest run",
+    "test:unit": "vitest run test/unit",
+    "test:fuzz": "vitest run test/fuzz",
+    "test:invariant": "vitest run test/invariant",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "firebase": "13.3.0",
+    "preact": "10.27.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@preact/preset-vite": "2.10.2",
+    "@testing-library/preact": "3.2.4",
+    "fake-indexeddb": "6.2.4",
+    "fast-check": "4.10.2",
+    "jsdom": "27.0.0",
+    "typescript": "5.9.3",
+    "vite": "7.1.12",
+    "vitest": "3.2.4"
+  }
+}

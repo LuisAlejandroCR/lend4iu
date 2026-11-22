@@ -1,0 +1,36 @@
+{
+  "description": "K2 evaluation set. All names and amounts are fictional. Complete cases must match kind, customer and amount exactly; ambiguous cases must leave the listed fields to complete.",
+  "customers": [
+    { "id": "c-rosa-perez", "alias": "Rosa Pérez" },
+    { "id": "c-carlos-diaz", "alias": "Carlos Díaz" },
+    { "id": "c-marta-ruiz", "alias": "Marta Ruiz" },
+    { "id": "c-jairo-leon", "alias": "Jairo León" },
+    { "id": "c-luz-gomez", "alias": "Luz Gómez" }
+  ],
+  "extraCustomersForAmbiguity": [
+    { "id": "c-rosa-gomez", "alias": "Rosa Gómez" }
+  ],
+  "complete": [
+    { "id": "es-01", "lang": "es", "text": "Fíele doce mil a doña Rosa, dos panelas", "expected": { "kind": "charge", "customerId": "c-rosa-perez", "amountCop": 12000 } },
+    { "id": "es-02", "lang": "es", "text": "Abonó cinco mil Rosa", "expected": { "kind": "payment", "customerId": "c-rosa-perez", "amountCop": 5000 } },
+    { "id": "es-03", "lang": "es", "text": "Anótele 3.500 a don Carlos por una leche", "expected": { "kind": "charge", "customerId": "c-carlos-diaz", "amountCop": 3500 } },
+    { "id": "es-04", "lang": "es", "text": "Don Carlos pagó 2000", "expected": { "kind": "payment", "customerId": "c-carlos-diaz", "amountCop": 2000 } },
+    { "id": "es-05", "lang": "es", "text": "Fiado de veinte mil quinientos para Marta", "expected": { "kind": "charge", "customerId": "c-marta-ruiz", "amountCop": 20500 } },
+    { "id": "es-06", "lang": "es", "text": "Marta abonó diez mil pesos", "expected": { "kind": "payment", "customerId": "c-marta-ruiz", "amountCop": 10000 } },
+    { "id": "es-07", "lang": "es", "text": "Póngale a la cuenta de Jairo 7 mil, un paquete de arroz", "expected": { "kind": "charge", "customerId": "c-jairo-leon", "amountCop": 7000 } },
+    { "id": "es-08", "lang": "es", "text": "Jairo dejó cuatro mil quinientos de abono", "expected": { "kind": "payment", "customerId": "c-jairo-leon", "amountCop": 4500 } },
+    { "id": "es-09", "lang": "es", "text": "Cárguele mil doscientos a la señora Luz por el pan", "expected": { "kind": "charge", "customerId": "c-luz-gomez", "amountCop": 1200 } },
+    { "id": "es-10", "lang": "es", "text": "La señora Luz canceló 1.200", "expected": { "kind": "payment", "customerId": "c-luz-gomez", "amountCop": 1200 } }
+  ],
+  "ambiguous": [
+    { "id": "amb-01", "lang": "es", "text": "Anótale dos panelas a Rosa", "expectMissing": ["amount"] },
+    { "id": "amb-02", "lang": "es", "text": "Rosa pagó todo", "expectMissing": ["amount"] },
+    { "id": "amb-03", "lang": "es", "text": "Fíele cinco mil, no, ocho mil a Rosa", "expectMissing": ["amount"] },
+    { "id": "amb-04", "lang": "es", "text": "Fíele diez mil a Rosa", "withAmbiguityCustomers": true, "expectMissing": ["customer"] },
+    { "id": "amb-05", "lang": "es", "text": "Apúntele quince mil", "expectMissing": ["customer"] }
+  ],
+  "english": [
+    { "id": "en-01", "lang": "en", "text": "Put twelve thousand on Rosa's tab for two panelas", "expected": { "kind": "charge", "customerId": "c-rosa-perez", "amountCop": 12000 } },
+    { "id": "en-02", "lang": "en", "text": "Rosa paid five thousand", "expected": { "kind": "payment", "customerId": "c-rosa-perez", "amountCop": 5000 } }
+  ]
+}
