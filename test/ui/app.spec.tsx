@@ -42,7 +42,7 @@ describe('App', () => {
     await screen.findByTestId('customer-row-rosa');
 
     await manualEntry('charge', '12000');
-    expect(norm(screen.getByTestId('balance-preview').textContent)).toContain('$ 0 → $ 12.000');
+    expect(norm(screen.getByTestId('balance-preview').getAttribute('aria-label'))).toContain('$ 0 → $ 12.000');
     fireEvent.click(screen.getByTestId('save-btn'));
     await waitFor(() => expect(norm(screen.getByTestId('balance-rosa').textContent)).toBe('$ 12.000'));
 
@@ -134,6 +134,17 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByTestId('propose-btn').textContent).toBe('Propose'));
     expect(screen.getByTestId('manual-btn').textContent).toBe('Manual entry');
     expect(screen.getByTestId('chip-example1').textContent).toBe('Lend twelve thousand to Rosa');
+  });
+
+  it('retranslates an existing receipt when the language changes', async () => {
+    const store = createMemoryStore({ customers: [rosa] });
+    render(<App store={store} extractor={fakeExtractor()} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    await manualEntry('charge', '12000');
+    fireEvent.click(screen.getByTestId('save-btn'));
+    await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Fiado guardado'));
+    fireEvent.click(screen.getByTestId('lang-toggle'));
+    expect(screen.getByTestId('save-status').textContent).toContain('Credit saved');
   });
 
   it('corrects the last movement: original struck through, reversal linked, balance back', async () => {

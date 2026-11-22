@@ -3,7 +3,7 @@
 
 import { balanceOf, lastReversibleMovement, type LedgerState, type Movement } from '../ledger/ledger.js';
 import type { T } from '../i18n/index.js';
-import { formatCop } from './format.js';
+import { formatCop, initialsOf } from './format.js';
 
 export function CustomerList({ ledger, t, onOpen }: { ledger: LedgerState; t: T; onOpen: (id: string) => void }) {
   return (
@@ -16,7 +16,7 @@ export function CustomerList({ ledger, t, onOpen }: { ledger: LedgerState; t: T;
           {ledger.customers.map((c) => (
             <li key={c.id}>
               <button type="button" class="row-btn" data-testid={`customer-row-${c.id}`} onClick={() => onOpen(c.id)}>
-                <span class="name">{c.alias}</span>
+                <span class="customer-name"><span class="avatar" aria-hidden="true">{initialsOf(c.alias)}</span><span class="name">{c.alias}</span></span>
                 <span class="amount" data-testid={`balance-${c.id}`}>
                   {formatCop(balanceOf(ledger, c.id))}
                 </span>
@@ -65,9 +65,9 @@ export function CustomerDetail({ ledger, customerId, t, lang, onBack, onReverse 
   return (
     <section class="card" aria-labelledby="detail-title">
       <button type="button" class="secondary" data-testid="back-btn" onClick={onBack}>
-        ← {t('back')}
+        {t('back')}
       </button>
-      <h2 id="detail-title">{customer.alias}</h2>
+      <div class="detail-header"><span class="avatar" aria-hidden="true">{initialsOf(customer.alias)}</span><h2 id="detail-title">{customer.alias}</h2></div>
       <p class="big">
         {t('balanceLabel')}: <strong data-testid={`detail-balance-${customer.id}`}>{formatCop(balanceOf(ledger, customerId))}</strong>
       </p>

@@ -2,12 +2,13 @@
 // Save is disabled until kind, customer and amount are valid; one draft id is reused across retries
 // and a ref guard makes double clicks a no-op. The ledger, never the model, computes the preview.
 
-import { useRef, useState } from 'preact/hooks';
-import { balanceOf, isValidAmount, MAX_AMOUNT_COP, MAX_MOVEMENT_NOTE_LENGTH, type LedgerState, type MovementKind, type Rejection } from '../ledger/ledger.js';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { balanceOf, isValidAmount, MAX_AMOUNT_COP, MAX_MOVEMENT_NOTE_LENGTH, type LedgerState, type MovementKind } from '../ledger/ledger.js';
 import type { LedgerStore } from '../storage/types.js';
 import type { InferenceOrigin } from '../ai/types.js';
-import type { T } from '../i18n/index.js';
-import { formatCop } from './format.js';
+import type { T, MessageKey, Params } from '../i18n/index.js';
+import { formatCop, initialsOf } from './format.js';
+import type { VoiceReview } from '../voice/types.js';
 
 export type DraftOrigin = InferenceOrigin | 'manual';
 
@@ -30,9 +31,10 @@ interface Props {
   readonly t: T;
   readonly newId: () => string;
   readonly onLedger: (state: LedgerState) => void;
-  readonly onStatus: (text: string, tone: StatusTone) => void;
+  readonly onStatus: (key: MessageKey, tone: StatusTone, params?: Params) => void;
   readonly onDone: () => void;
   readonly onCancel: () => void;
+  readonly onVoiceReview?: (review: VoiceReview | null) => void;
 }
 
 const ORIGIN_KEY = {
@@ -58,7 +60,7 @@ export function parseAmountText(text: string): AmountParse {
   return value > 0 ? { status: 'ok', value } : { status: 'invalid' };
 }
 
-export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, onDone, onCancel }: Props) {
+export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, onDone, onCancel, onVoiceReview }: Props) {
   const [kind, setKind] = useState<MovementKind | ''>(init.kind);
   const [customerId, setCustomerId] = useState(init.customerId);
   const [amountText, setAmountText] = useState(init.amountText);
@@ -66,6 +68,7 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
   const [newName, setNewName] = useState('');
   const [saving, setSaving] = useState(false);
   const [failedBefore, setFailedBefore] = useState(false);
+  const [showNewCustomer, setShowNewCustomer] = useState(!ledger.customers.length || !!init.notFoundRef);
   const busy = useRef(false);
 
   const parsed = parseAmountText(amountText);
@@ -81,10 +84,14 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
   const canSave = missing.length === 0 && !saving;
 
   let preview: string | null = null;
+  let currentBalance: number | null = null;
+  let nextBalance: number | null = null;
   let exceeds: string | null = null;
   if (customer && kind !== '' && amountValid) {
     const current = balanceOf(ledger, customer.id);
     const next = current + (kind === 'charge' ? amount : -amount);
+    currentBalance = current;
+    nextBalance = next;
     preview = t('balancePreview', { name: customer.alias, current: formatCop(current), next: formatCop(next) });
     if (next < 0) exceeds = t('exceedsWarning', { balance: formatCop(current) });
   }
@@ -98,13 +105,14 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
       onLedger(next);
       setCustomerId(id);
       setNewName('');
+      setShowNewCustomer(false);
     } catch {
-      onStatus(t('storageError'), 'error');
+      onStatus('storageError', 'error');
     }
   }
 
-  async function save() {
-    if (busy.current || !canSave || kind === '' || !customer || amount === undefined) return;
+  async function save(): Promise<number | null> {
+    if (busy.current || !canSave || kind === '' || !customer || amount === undefined) return null;
     busy.current = true;
     setSaving(true);
     try {
@@ -122,25 +130,40 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
         onLedger(result.state);
         const balance = formatCop(balanceOf(result.state, customer.id));
         const key = result.duplicate ? 'savedDuplicate' : kind === 'charge' ? 'savedCharge' : 'savedPayment';
-        onStatus(t(key, { amount: formatCop(amount), name: customer.alias, balance }), 'ok');
+        onStatus(key, 'ok', { amount: formatCop(amount), name: customer.alias, balance });
         onDone();
+        return balanceOf(result.state, customer.id);
       } else {
-        onStatus(rejectionText(result.reason), 'error');
+        onStatus(`rej_${result.reason}`, 'error', { balance: formatCop(balanceOf(ledger, customer.id)) });
         setFailedBefore(true);
+        return null;
       }
     } catch {
-      onStatus(t('storageError'), 'error');
+      onStatus('storageError', 'error');
       setFailedBefore(true);
+      return null;
     } finally {
       busy.current = false;
       setSaving(false);
     }
   }
 
-  function rejectionText(reason: Rejection): string {
-    const balance = customer ? formatCop(balanceOf(ledger, customer.id)) : formatCop(0);
-    return t(`rej_${reason}`, { balance });
-  }
+  useLayoutEffect(() => {
+    if (!onVoiceReview) return;
+    if (!canSave || kind === '' || !customer || amount === undefined || nextBalance === null || nextBalance < 0 || !Number.isSafeInteger(nextBalance) || note.trim().length > MAX_MOVEMENT_NOTE_LENGTH) {
+      onVoiceReview(null);
+      return;
+    }
+    onVoiceReview({
+      fingerprint: JSON.stringify([init.draftId, kind, customer.id, amount, note.trim(), currentBalance, ledger.movements.length]),
+      customer: customer.alias,
+      kind,
+      amountCop: amount,
+      balanceCop: nextBalance,
+      confirm: save,
+    });
+    return () => onVoiceReview(null);
+  }, [onVoiceReview, canSave, kind, customer, amount, note, nextBalance, currentBalance, ledger, store, t]);
 
   const saveLabel = saving ? t('saving') : failedBefore ? t('retry') : t('save');
 
@@ -154,7 +177,8 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
         void save();
       }}
     >
-      <h2 id="review-title">{t('reviewTitle')}</h2>
+      <h2 class="review-heading" id="review-title">{t('reviewTitle')}</h2>
+      <p class="hint">{t('reviewSubtitle')}</p>
       <p class="origin">
         {t('originLabel')}: <span class={`badge origin-${init.origin}`} data-testid="origin-badge">{t(ORIGIN_KEY[init.origin])}</span>
       </p>
@@ -187,6 +211,8 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
 
       <div class="field">
         <label for="draft-customer">{t('customer')}</label>
+        <div class="customer-select">
+        {customer && <span class="avatar" aria-hidden="true">{initialsOf(customer.alias)}</span>}
         <select
           id="draft-customer"
           data-testid="draft-customer"
@@ -200,6 +226,7 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
             </option>
           ))}
         </select>
+        </div>
         {init.notFoundRef && !customer && (
           <button type="button" class="secondary" data-testid="create-ref-btn" onClick={() => void createCustomer(init.notFoundRef!)}>
             {t('createCustomer', { name: init.notFoundRef })}
@@ -207,25 +234,10 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
         )}
       </div>
 
-      <div class="field inline">
-        <label for="new-customer">{t('newCustomerLabel')}</label>
-        <div class="row">
-          <input
-            id="new-customer"
-            type="text"
-            autocomplete="off"
-            data-testid="new-customer-input"
-            value={newName}
-            onInput={(event) => setNewName(event.currentTarget.value)}
-          />
-          <button type="button" class="secondary" data-testid="new-customer-btn" disabled={newName.trim() === ''} onClick={() => void createCustomer(newName)}>
-            {t('newCustomerAdd')}
-          </button>
-        </div>
-      </div>
-
-      <div class="field">
+      <div class="field amount-field">
         <label for="draft-amount">{t('amount')}</label>
+        <div class="amount-input">
+        <span aria-hidden="true">$</span>
         <input
           id="draft-amount"
           type="text"
@@ -238,6 +250,8 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
           value={amountText}
           onInput={(event) => setAmountText(event.currentTarget.value)}
         />
+        <small aria-hidden="true">COP</small>
+        </div>
         {amountError ? (
           <small id="amount-error" class="warn" data-testid="amount-error">
             {amountError}
@@ -247,24 +261,35 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
         )}
       </div>
 
-      <div class="field">
-        <label for="draft-note">{t('note')}</label>
-        <input id="draft-note" type="text" maxLength={MAX_MOVEMENT_NOTE_LENGTH} value={note} onInput={(event) => setNote(event.currentTarget.value)} />
-      </div>
-
-      {preview && (
-        <p class="preview" data-testid="balance-preview">
-          {preview}
-        </p>
+      {preview && currentBalance !== null && nextBalance !== null && (
+        <div class="balance-summary" role="group" aria-label={preview} data-testid="balance-preview">
+          <div><span>{t('currentBalance')}</span><span class="amount">{formatCop(currentBalance)}</span></div>
+          <div><span>{t(kind === 'charge' ? 'balanceAfterCharge' : 'balanceAfterPayment')}</span><strong class="amount">{nextBalance < 0 ? '—' : formatCop(nextBalance)}</strong></div>
+        </div>
       )}
       {exceeds && <p class="warn">{exceeds}</p>}
+
+      <details class="extra-field" data-testid="new-customer-details" open={showNewCustomer} onToggle={(event) => setShowNewCustomer(event.currentTarget.open)}>
+        <summary>{t('newCustomerLabel')}</summary>
+        <label for="new-customer">{t('newCustomerLabel')}</label>
+        <div class="row">
+          <input id="new-customer" type="text" autocomplete="off" data-testid="new-customer-input" value={newName} onInput={(event) => setNewName(event.currentTarget.value)} />
+          <button type="button" class="secondary" data-testid="new-customer-btn" disabled={newName.trim() === ''} onClick={() => void createCustomer(newName)}>{t('newCustomerAdd')}</button>
+        </div>
+      </details>
+
+      <details class="extra-field" open={init.note !== ''}>
+        <summary>{t('note')}</summary>
+        <label for="draft-note">{t('note')}</label>
+        <input id="draft-note" type="text" maxLength={MAX_MOVEMENT_NOTE_LENGTH} value={note} onInput={(event) => setNote(event.currentTarget.value)} />
+      </details>
       {missing.length > 0 && (
         <p class="hint" id="missing-hint" data-testid="missing-hint">
           {t('missingPrefix')} {missing.join(', ')}
         </p>
       )}
 
-      <div class="row">
+      <div class="row review-actions">
         <button type="button" class="secondary" data-testid="cancel-btn" onClick={onCancel}>
           {t('cancel')}
         </button>

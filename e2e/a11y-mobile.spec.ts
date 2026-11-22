@@ -17,8 +17,10 @@ test('every input has an accessible name', async ({ page }) => {
   await expect(page.getByLabel('Escribe lo que pasó…')).toBeVisible();
   await page.getByTestId('manual-btn').click();
   await expect(page.getByLabel('Cliente', { exact: true })).toBeVisible();
+  await page.getByTestId('new-customer-details').locator('summary').click();
   await expect(page.getByLabel('Nuevo cliente')).toBeVisible();
   await expect(page.getByLabel('Monto (COP)')).toBeVisible();
+  await page.locator('details').filter({ has: page.locator('#draft-note') }).locator('summary').click();
   await expect(page.getByLabel('Nota (opcional)')).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Fiado' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Abono' })).toBeVisible();

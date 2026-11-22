@@ -37,10 +37,28 @@ export type ExtractResult =
   | { readonly ok: true; readonly raw: unknown; readonly origin: InferenceOrigin; readonly latencyMs: number }
   | { readonly ok: false; readonly error: ExtractErrorCode; readonly detail?: string };
 
+export interface AudioClip {
+  readonly mimeType: 'audio/wav';
+  readonly data: string;
+}
+
+export interface TranscribeRequest {
+  readonly audio: AudioClip;
+  readonly lang: Lang;
+  readonly book: BookId;
+  readonly signal?: AbortSignal;
+}
+
+export type TranscribeResult =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly error: ExtractErrorCode };
+
 export interface PhraseExtractor {
   readonly configured: boolean;
   deviceStatus(lang: Lang): Promise<DeviceModelStatus>;
   /** Must be called from a user gesture; resolves when the on-device model is ready or fails. */
   prepareDevice(onProgress?: (loaded: number) => void): Promise<DeviceModelStatus>;
   extract(request: ExtractRequest): Promise<ExtractResult>;
+  /** Audio uses Firebase AI Logic in cloud, demo book only. Absence disables the voice session. */
+  transcribe?(request: TranscribeRequest): Promise<TranscribeResult>;
 }

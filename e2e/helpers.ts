@@ -26,6 +26,7 @@ export async function open(page: Page, fake = true): Promise<void> {
 }
 
 export async function propose(page: Page, phrase: string): Promise<void> {
+  if (!(await page.getByTestId('capture-input').isVisible())) await page.getByTestId('capture-shell').locator('summary').click();
   await page.getByTestId('capture-input').fill(phrase);
   await page.getByTestId('propose-btn').click();
   await expect(page.getByTestId('origin-badge')).toBeVisible();
@@ -37,6 +38,7 @@ export async function save(page: Page): Promise<void> {
 }
 
 export async function manual(page: Page, kind: 'charge' | 'payment', amount: string, customer = ROSA): Promise<void> {
+  if (!(await page.getByTestId('manual-btn').isVisible())) await page.getByTestId('capture-shell').locator('summary').click();
   await page.getByTestId('manual-btn').click();
   await page.getByTestId(`draft-kind-${kind}`).check();
   await page.getByTestId('draft-customer').selectOption(customer);
