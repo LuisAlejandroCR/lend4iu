@@ -16,7 +16,9 @@ import type {
 
 /** Same default the SDK uses for hybrid mode (firebase@13.3.0 DEFAULT_HYBRID_IN_CLOUD_MODEL). */
 export const CLOUD_MODEL = 'gemini-3.5-flash-lite';
-export const EXTRACT_TIMEOUT_MS = 20_000;
+/** Demo book can reach the cloud, whose first cold call measured ~23.7 s; private is on-device only. */
+export const DEMO_TIMEOUT_MS = 45_000;
+export const PRIVATE_TIMEOUT_MS = 20_000;
 
 type AiModule = typeof import('firebase/ai');
 type Model = ReturnType<AiModule['getGenerativeModel']>;
@@ -110,7 +112,8 @@ function withDeadline<T>(work: Promise<T>, ms: number, signal?: AbortSignal): Pr
 
 export function createPhraseExtractor(options: { config?: AiConfig | null; timeoutMs?: number } = {}): PhraseExtractor {
   const config = options.config === undefined ? readAiConfig() : options.config;
-  const timeoutMs = options.timeoutMs ?? EXTRACT_TIMEOUT_MS;
+  const timeoutFor = (book: ExtractRequest['book']): number =>
+    options.timeoutMs ?? (book === 'private' ? PRIVATE_TIMEOUT_MS : DEMO_TIMEOUT_MS);
 
   if (!config) {
     return {
@@ -193,6 +196,7 @@ export function createPhraseExtractor(options: { config?: AiConfig | null; timeo
       if (request.book === 'private' && (await readDeviceStatus(request.lang)) !== 'available') {
         return { ok: false, error: 'device_model_unavailable' };
       }
+      const timeoutMs = timeoutFor(request.book);
       const started = performance.now();
       try {
         const model = await modelFor(request.book, request.lang);

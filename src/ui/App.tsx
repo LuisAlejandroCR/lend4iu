@@ -34,6 +34,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const [draft, setDraft] = useState<DraftInit | null>(null);
   const [text, setText] = useState('');
   const [proposing, setProposing] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [device, setDevice] = useState<DeviceModelStatus | null>(null);
@@ -41,6 +42,13 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const extractAbort = useRef<AbortController | null>(null);
   const reversalIds = useRef(new Map<string, string>());
   const t = makeT(lang);
+
+  useEffect(() => {
+    setSlow(false);
+    if (!proposing) return;
+    const timer = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(timer);
+  }, [proposing]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -85,6 +93,13 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     setDraft({ draftId: newId(), kind: '', customerId: '', amountText: '', note: '', origin: 'manual' });
   }
 
+  function manualClick() {
+    extractAbort.current?.abort();
+    extractAbort.current = null;
+    setProposing(false);
+    openManual();
+  }
+
   async function propose() {
     const phrase = text.trim();
     if (!phrase || proposing) return;
@@ -103,7 +118,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       const result = await extractor.extract({ text: phrase, lang, book, signal: controller.signal });
       if (stale() || book !== store.book) return;
       if (!result.ok) {
-        say(t('msgExtractFailed', { code: result.error }), 'info');
+        say(t(`err_${result.error}`), 'info');
         openManual();
         return;
       }
@@ -125,7 +140,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       else say(t('msgProposed'), 'info');
     } catch {
       if (stale()) return;
-      say(t('msgExtractFailed', { code: 'unknown' }), 'info');
+      say(t('err_unknown'), 'info');
       openManual();
     } finally {
       if (extractAbort.current === controller) {
@@ -291,13 +306,18 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
               ))}
             </div>
             <div class="row">
-              <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''}>
-                {proposing ? t('proposing') : t('propose')}
+              <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>
+                {proposing ? t('reading') : t('propose')}
               </button>
-              <button type="button" class="secondary" data-testid="manual-btn" onClick={openManual}>
+              <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>
                 {t('manual')}
               </button>
             </div>
+            {proposing && slow && (
+              <p class="hint" data-testid="slow-hint">
+                {t('slowHint')}
+              </p>
+            )}
           </form>
         </section>
 

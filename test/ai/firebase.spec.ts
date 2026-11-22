@@ -112,6 +112,25 @@ describe('private book guards', () => {
   });
 });
 
+describe('timeouts', () => {
+  const sdkTimeout = () => h.generateContent.mock.calls[0]![1].timeout;
+
+  it('defaults to 45 s for demo and 20 s for private', async () => {
+    await createPhraseExtractor({ config }).extract({ text: 'a', lang: 'es', book: 'demo' });
+    expect(sdkTimeout()).toBe(45_000);
+    h.generateContent.mockClear();
+    await createPhraseExtractor({ config }).extract({ text: 'a', lang: 'es', book: 'private' });
+    expect(sdkTimeout()).toBe(20_000);
+  });
+
+  it('an injected number applies to both books', async () => {
+    const ex = createPhraseExtractor({ config, timeoutMs: 1234 });
+    await ex.extract({ text: 'a', lang: 'es', book: 'demo' });
+    await ex.extract({ text: 'a', lang: 'es', book: 'private' });
+    expect(h.generateContent.mock.calls.map((c) => c[1].timeout)).toEqual([1234, 1234]);
+  });
+});
+
 describe('input limits', () => {
   it('rejects empty and too-long text without calling the SDK', async () => {
     const ex = createPhraseExtractor({ config });

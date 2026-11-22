@@ -19,6 +19,8 @@ export default defineConfig({
     url: 'http://localhost:5180',
     reuseExistingServer: false,
     timeout: 60_000,
+    // Process env wins over .env in Vite: e2e never reaches the real Firebase project.
+    env: { VITE_FIREBASE_API_KEY: '', VITE_FIREBASE_PROJECT_ID: '', VITE_FIREBASE_APP_ID: '' },
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },

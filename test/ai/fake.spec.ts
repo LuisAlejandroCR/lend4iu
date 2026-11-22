@@ -1,5 +1,5 @@
 // fake.spec.ts: rule-based fake extractor on the K2 phrases, parseSuggestion compatibility, config and selection.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import k2 from '../../fixtures/k2-phrases.json';
 import { readAiConfig } from '../../src/ai/config.js';
 import { createFakeExtractor } from '../../src/ai/fake.js';
@@ -67,6 +67,9 @@ describe('config', () => {
 });
 
 describe('selectExtractor', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_FIREBASE_API_KEY', '');
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
