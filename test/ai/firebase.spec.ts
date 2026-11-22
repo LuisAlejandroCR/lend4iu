@@ -54,6 +54,42 @@ describe('unconfigured', () => {
   });
 });
 
+describe('audio transcription', () => {
+  const audio = { mimeType: 'audio/wav' as const, data: 'UklGRg==' };
+  it('uses Firebase cloud audio and keeps text extraction as a separate hybrid request', async () => {
+    const ex = createPhraseExtractor({ config });
+    h.generateContent.mockResolvedValueOnce(reply('Rosa abonó cinco mil', 'in_cloud'));
+    expect(await ex.transcribe!({ audio, lang: 'es', book: 'demo' })).toEqual({ ok: true, text: 'Rosa abonó cinco mil' });
+    expect(h.getGenerativeModel.mock.calls[0]![1]).toMatchObject({ model: 'gemini-3.5-flash-lite' });
+    expect(h.generateContent.mock.calls[0]![0][1]).toEqual({ type: 'inlineData', inlineData: audio });
+    await ex.extract({ text: 'Rosa abonó cinco mil', lang: 'es', book: 'demo' });
+    expect(h.getGenerativeModel.mock.calls[1]![1].mode).toBe('prefer_on_device');
+  });
+  it('refuses private audio before initializing Firebase', async () => {
+    const ex = createPhraseExtractor({ config });
+    expect(await ex.transcribe!({ audio, lang: 'es', book: 'private' })).toMatchObject({ ok: false });
+    expect(h.getGenerativeModel).not.toHaveBeenCalled();
+    expect(h.generateContent).not.toHaveBeenCalled();
+  });
+  it('refuses an already stopped recording', async () => {
+    const controller = new AbortController(); controller.abort();
+    const ex = createPhraseExtractor({ config });
+    expect(await ex.transcribe!({ audio, lang: 'es', book: 'demo', signal: controller.signal })).toMatchObject({ ok: false });
+    expect(h.generateContent).not.toHaveBeenCalled();
+  });
+  it('rejects empty, malformed and oversized audio without sending it', async () => {
+    const ex = createPhraseExtractor({ config });
+    for (const data of ['', 'not base64!', 'A'.repeat(5_600_001)]) {
+      expect(await ex.transcribe!({ audio: { ...audio, data }, lang: 'en', book: 'demo' })).toMatchObject({ ok: false });
+    }
+    expect(h.generateContent).not.toHaveBeenCalled();
+  });
+  it('never turns an empty transcription into a command', async () => {
+    h.generateContent.mockResolvedValueOnce(reply('   ', 'in_cloud'));
+    expect(await createPhraseExtractor({ config }).transcribe!({ audio, lang: 'es', book: 'demo' })).toEqual({ ok: false, error: 'bad_output' });
+  });
+});
+
 describe('routing', () => {
   it('private book always requests ONLY_ON_DEVICE, for both languages', async () => {
     const ex = createPhraseExtractor({ config });

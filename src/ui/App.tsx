@@ -1,18 +1,20 @@
 // App.tsx: single-page shell — header, capture, review form, customers and detail, confirm dialogs.
 // All dependencies (store, extractor, id source, store opener) are injected so tests and e2e can drive it.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { balanceOf, emptyLedger, type LedgerState, type Movement } from '../ledger/ledger.js';
 import { buildDraft, parseSuggestion } from '../ledger/suggestion.js';
 import type { BookId, LedgerStore } from '../storage/types.js';
 import type { DeviceModelStatus, PhraseExtractor } from '../ai/types.js';
-import { makeT, saveLang, type Lang } from '../i18n/index.js';
+import { makeT, saveLang, type Lang, type MessageKey, type Params } from '../i18n/index.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { CustomerDetail, CustomerList } from './CustomerViews.js';
 import { formatCop, randomId } from './format.js';
 import { MAX_PHRASE_LENGTH } from '../ai/prompt.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { ReviewForm, type DraftInit, type StatusTone } from './ReviewForm.js';
+import { VoiceControl } from './VoiceControl.js';
+import type { VoicePlatform, VoiceReview } from '../voice/types.js';
 
 export interface AppProps {
   readonly store: LedgerStore;
@@ -21,16 +23,18 @@ export interface AppProps {
   /** Opens the other book when the user switches; without it the switch is disabled. */
   readonly openStore?: (book: BookId) => Promise<LedgerStore>;
   readonly newId?: () => string;
+  readonly voicePlatform?: VoicePlatform;
 }
 
 
 type Pending = { readonly type: 'reverse'; readonly target: Movement } | { readonly type: 'reset' } | null;
 
-export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId }: AppProps) {
+export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform }: AppProps) {
   const [store, setStore] = useState(initialStore);
   const [lang, setLang] = useState<Lang>(initialLang);
   const [ledger, setLedger] = useState<LedgerState>(emptyLedger);
-  const [status, setStatus] = useState<{ text: string; tone: StatusTone }>({ text: '', tone: 'info' });
+  const [status, setStatus] = useState<{ key: MessageKey | null; params: Params; tone: StatusTone }>({ key: null, params: {}, tone: 'info' });
+  const [voiceEpoch, setVoiceEpoch] = useState(0);
   const [draft, setDraft] = useState<DraftInit | null>(null);
   const [text, setText] = useState('');
   const [proposing, setProposing] = useState(false);
@@ -41,6 +45,8 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const extractAbort = useRef<AbortController | null>(null);
   const reversalIds = useRef(new Map<string, string>());
+  const voiceReview = useRef<VoiceReview | null>(null);
+  const receiveVoiceReview = useCallback((review: VoiceReview | null) => { voiceReview.current = review; }, []);
   const t = makeT(lang);
 
   useEffect(() => {
@@ -58,7 +64,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     let alive = true;
     store.load().then(
       (state) => alive && setLedger(state),
-      () => alive && setStatus({ text: t('loadError'), tone: 'error' }),
+      () => alive && setStatus({ key: 'loadError', params: {}, tone: 'error' }),
     );
     return () => {
       alive = false;
@@ -87,7 +93,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     };
   }, []);
 
-  const say = (message: string, tone: StatusTone) => setStatus({ text: message, tone });
+  const say = (key: MessageKey, tone: StatusTone, params: Params = {}) => setStatus({ key, params, tone });
 
   function openManual() {
     setDraft({ draftId: newId(), kind: '', customerId: '', amountText: '', note: '', origin: 'manual' });
@@ -100,16 +106,19 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     openManual();
   }
 
-  async function propose() {
-    const phrase = text.trim();
+  async function propose(override?: string, signal?: AbortSignal) {
+    const phrase = (override ?? text).trim();
+    if (signal?.aborted) return;
     if (!phrase || proposing) return;
     if (!extractor.configured) {
-      say(t('msgNotConfigured'), 'info');
+      say('msgNotConfigured', 'info');
       openManual();
       return;
     }
     const book = store.book;
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort, { once: true });
     extractAbort.current?.abort();
     extractAbort.current = controller;
     const stale = () => controller.signal.aborted || extractAbort.current !== controller;
@@ -118,7 +127,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       const result = await extractor.extract({ text: phrase, lang, book, signal: controller.signal });
       if (stale() || book !== store.book) return;
       if (!result.ok) {
-        say(t(`err_${result.error}`), 'info');
+        say(`err_${result.error}`, 'info');
         openManual();
         return;
       }
@@ -135,19 +144,35 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         origin: result.origin,
         ...(notFoundRef ? { notFoundRef } : {}),
       });
-      if (built.customer.status === 'ambiguous') say(t('msgAmbiguous'), 'info');
-      else if (notFoundRef) say(t('msgNotFound', { name: notFoundRef }), 'info');
-      else say(t('msgProposed'), 'info');
+      if (built.customer.status === 'ambiguous') say('msgAmbiguous', 'info');
+      else if (notFoundRef) say('msgNotFound', 'info', { name: notFoundRef });
+      else say('msgProposed', 'info');
     } catch {
       if (stale()) return;
-      say(t('err_unknown'), 'info');
+      say('err_unknown', 'info');
       openManual();
     } finally {
+      signal?.removeEventListener('abort', abort);
       if (extractAbort.current === controller) {
         extractAbort.current = null;
         setProposing(false);
       }
     }
+  }
+
+  async function proposeSpoken(phrase: string, amountOnly: boolean, signal: AbortSignal) {
+    let entry = phrase;
+    if (amountOnly) {
+      const review = voiceReview.current;
+      if (!review) return;
+      entry = lang === 'es'
+        ? `${review.kind === 'charge' ? 'Fíele' : 'Abono de'} ${phrase} a ${review.customer}`
+        : `${review.kind === 'charge' ? 'Put on tab' : 'Payment'} ${phrase} for ${review.customer}`;
+    }
+    setText(entry);
+    await propose(entry, signal);
+    // Let the draft render and publish its current, validated confirmation callback.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   function toggleLang() {
@@ -158,6 +183,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
 
   async function switchBook(book: BookId) {
     if (book === store.book || !openStore) return;
+    setVoiceEpoch((epoch) => epoch + 1);
     extractAbort.current?.abort();
     extractAbort.current = null;
     setProposing(false);
@@ -168,9 +194,9 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       setStore(next);
       setDraft(null);
       setOpenId(null);
-      setStatus({ text: '', tone: 'info' });
+      setStatus({ key: null, params: {}, tone: 'info' });
     } catch {
-      say(t('loadError'), 'error');
+      say('loadError', 'error');
     }
   }
 
@@ -183,7 +209,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         setLedger(await store.reset());
         setOpenId(null);
         setDraft(null);
-        say(t('resetDone'), 'ok');
+        say('resetDone', 'ok');
         return;
       }
       const { target } = action;
@@ -196,18 +222,15 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       if (result.ok) {
         setLedger(result.state);
         const owner = result.state.customers.find((c) => c.id === target.customerId);
-        say(
-          t('reverseDone', {
+        say('reverseDone', 'ok', {
             name: owner?.alias ?? '',
             balance: formatCop(balanceOf(result.state, target.customerId)),
-          }),
-          'ok',
-        );
+          });
       } else {
-        say(t(`rej_${result.reason}`, { balance: formatCop(balanceOf(ledger, target.customerId)) }), 'error');
+        say(`rej_${result.reason}`, 'error', { balance: formatCop(balanceOf(ledger, target.customerId)) });
       }
     } catch {
-      say(t('storageError'), 'error');
+      say('storageError', 'error');
     }
   }
 
@@ -220,11 +243,12 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const canPrepare = extractor.configured && online && device === 'downloadable';
   const pendingMovement = pending?.type === 'reverse' ? pending.target : null;
   const owner = pendingMovement ? ledger.customers.find((c) => c.id === pendingMovement.customerId) : undefined;
+  const statusText = status.key ? t(status.key, status.params) : '';
 
   return (
     <div class="app">
       <header class="top">
-        <h1>lend4iu</h1>
+        <p class="brand">lend4iu<span aria-hidden="true">.</span></p>
         <div class="controls">
           <div class="books" role="group" aria-label={t('bookLabel')}>
             <button
@@ -246,9 +270,51 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
               {t('bookPrivate')}
             </button>
           </div>
-          <button type="button" class="secondary" data-testid="lang-toggle" aria-label={t('langToggleLabel')} onClick={toggleLang}>
+          <button type="button" class="secondary language" data-testid="lang-toggle" aria-label={t('langToggleLabel')} onClick={toggleLang}>
             {t('langToggleText')}
           </button>
+        </div>
+      </header>
+      <p class="offline" data-testid="offline-notice" role="status" hidden={online}>{online ? '' : t('offlineNotice')}</p>
+      <div class="context">
+        {isDemo ? <p class="banner" data-testid="demo-banner">{t('demoBanner')}</p> : <span>{t('bookPrivate')}</span>}
+      </div>
+
+      <main>
+        {!draft && <div class="intro"><h1>{t('appTitle')}</h1><p>{t('appSubtitle')}</p></div>}
+        <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status">{statusText}</div>
+
+        <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
+          {...(voicePlatform ? { platform: voicePlatform } : {})}
+          getReview={() => voiceReview.current} propose={proposeSpoken} cancel={() => setDraft(null)} />
+
+        <ErrorBoundary message={t('renderError')}>
+        {draft && <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
+          onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />}
+        </ErrorBoundary>
+
+        <details class="capture-shell" data-testid="capture-shell" open={!draft && !openId}>
+        <summary hidden={!draft && !openId}>{t('captureAlternative')}</summary>
+        <section class="card capture" aria-labelledby="capture-title">
+          <h2 id="capture-title">{t('captureTitle')}</h2>
+          <form onSubmit={(event) => { event.preventDefault(); void propose(); }}>
+            <label for="capture-input">{t('captureLabel')}</label>
+            <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input"
+              value={text} maxLength={MAX_PHRASE_LENGTH} aria-describedby="capture-notice" onInput={(event) => setText(event.currentTarget.value)} />
+            <p class="hint" id="capture-notice" data-testid="capture-notice">{isDemo ? t('demoNotice') : t('privateNotice')}</p>
+            <div class="chips" role="group" aria-label={t('captureExamples')}>
+              {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
+            </div>
+            <div class="row">
+              <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>{proposing ? t('reading') : t('propose')}</button>
+              <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>{t('manual')}</button>
+            </div>
+            {proposing && slow && <p class="hint" data-testid="slow-hint">{t('slowHint')}</p>}
+          </form>
+        </section>
+        </details>
+
+        <div class="model-status">
           {canPrepare ? (
             <button
               type="button"
@@ -267,88 +333,8 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
             </span>
           )}
         </div>
-      </header>
-      <p class="offline" data-testid="offline-notice" role="status" hidden={online}>
-        {online ? '' : t('offlineNotice')}
-      </p>
-      {isDemo && (
-        <p class="banner" data-testid="demo-banner">
-          {t('demoBanner')}
-        </p>
-      )}
-
-      <main>
-        <section class="card" aria-labelledby="capture-title">
-          <h2 id="capture-title">{t('captureTitle')}</h2>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void propose();
-            }}
-          >
-            <label for="capture-input">{t('captureLabel')}</label>
-            <input
-              id="capture-input"
-              type="text"
-              autocomplete="off"
-              enterkeyhint="send"
-              data-testid="capture-input"
-              value={text}
-              maxLength={MAX_PHRASE_LENGTH}
-              aria-describedby="capture-notice"
-              onInput={(event) => setText(event.currentTarget.value)}
-            />
-            <p class="hint" id="capture-notice" data-testid="capture-notice">
-              {isDemo ? t('demoNotice') : t('privateNotice')}
-            </p>
-            <div class="chips" role="group" aria-label={t('captureExamples')}>
-              {(['example1', 'example2'] as const).map((key) => (
-                <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>
-                  {t(key)}
-                </button>
-              ))}
-            </div>
-            <div class="row">
-              <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>
-                {proposing ? t('reading') : t('propose')}
-              </button>
-              <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>
-                {t('manual')}
-              </button>
-            </div>
-            {proposing && slow && (
-              <p class="hint" data-testid="slow-hint">
-                {t('slowHint')}
-              </p>
-            )}
-          </form>
-        </section>
-
-        <div
-          role="status"
-          aria-live="polite"
-          class={`status ${status.tone}${status.text ? '' : ' empty'}`}
-          data-testid="save-status"
-        >
-          {status.text}
-        </div>
 
         <ErrorBoundary message={t('renderError')}>
-        {draft && (
-          <ReviewForm
-            key={draft.draftId}
-            init={draft}
-            ledger={ledger}
-            store={store}
-            t={t}
-            newId={newId}
-            onLedger={setLedger}
-            onStatus={say}
-            onDone={() => setDraft(null)}
-            onCancel={() => setDraft(null)}
-          />
-        )}
-
         {openId ? (
           <CustomerDetail
             ledger={ledger}
@@ -369,6 +355,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           </button>
         )}
       </main>
+      <p class="app-footer">{t('appFooter')}</p>
 
       <ConfirmDialog
         open={pending !== null}
