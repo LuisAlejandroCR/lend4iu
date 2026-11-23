@@ -16,10 +16,10 @@ describe.each(langs)('box texts (%s)', (lang) => {
   const t = makeT(lang);
 
   it('fixed cards fit', () => {
-    for (const key of ['box.idle', 'box.listening', 'box.thinking', 'box.review', 'box.saving', 'box.cancelled', 'box.offline', 'box.private', 'box.noTranscribe', 'box.blocked', 'box.notUnderstood', 'box.saveFailed'] as const) {
+    for (const key of ['box.idle', 'box.listening', 'box.thinking', 'box.review', 'box.saving', 'box.cancelled', 'box.offline', 'box.private', 'box.noTranscribe', 'box.blocked', 'box.notUnderstood', 'box.saveFailed', 'box.missingCustomer', 'box.missingAmount', 'box.whichCustomer', 'box.unknownCustomer', 'box.missingKind', 'box.cantSave'] as const) {
       expect(len(t(key)), key).toBeLessThanOrEqual(TITLE_MAX);
     }
-    for (const key of ['box.idleHint', 'box.listeningHint'] as const) expect(len(t(key)), key).toBeLessThanOrEqual(BODY_MAX);
+    for (const key of ['box.idleHint', 'box.listeningHint', 'box.retryHint', 'box.closerHint'] as const) expect(len(t(key)), key).toBeLessThanOrEqual(BODY_MAX);
   });
 
   it('saved title fits for large balances', () => {

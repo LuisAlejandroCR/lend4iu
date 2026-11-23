@@ -6,8 +6,12 @@ test('A7 English UI and English phrases reach $ 7.000', async ({ page }) => {
   await open(page);
   await page.getByTestId('lang-toggle').click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByTestId('voice-talk')).toHaveAttribute('aria-label', 'Press and hold to talk');
+  await page.getByTestId('capture-input').fill('Lend twelve thousand to Rosa');
   await expect(page.getByTestId('propose-btn')).toHaveText('Propose');
-  await expect(page.getByTestId('manual-btn')).toHaveText('Manual entry');
+  await page.getByTestId('capture-input').fill('');
+  await expect(page.getByTestId('manual-btn')).toHaveAccessibleName('Manual entry');
+  await expect(page.getByTestId('manual-btn')).toHaveText('By hand');
   await expect(page.getByLabel('Type what happened…')).toBeVisible();
   await propose(page, 'Lend twelve thousand to Rosa');
   await expect(page.getByTestId('draft-kind-charge')).toBeChecked();
@@ -21,6 +25,7 @@ test('A7 English UI and English phrases reach $ 7.000', async ({ page }) => {
   await expect(balance(page)).toHaveText(/\$\s7\.000/);
   await expect(page.getByTestId('save-status')).toContainText('Payment saved');
   await page.getByTestId('lang-toggle').click();
+  await page.getByTestId('capture-input').fill('Fíele mil a Rosa');
   await expect(page.getByTestId('propose-btn')).toHaveText('Proponer');
 });
 

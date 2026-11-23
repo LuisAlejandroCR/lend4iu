@@ -31,6 +31,8 @@ export interface ExtractRequest {
   /** 'private' forces ONLY_ON_DEVICE: real data never goes to the cloud. */
   readonly book: BookId;
   readonly signal?: AbortSignal;
+  /** Customer names already in the notebook, as spelling hints; the model must not invent others. */
+  readonly customers?: readonly string[];
 }
 
 export type ExtractResult =
@@ -47,6 +49,8 @@ export interface TranscribeRequest {
   readonly lang: Lang;
   readonly book: BookId;
   readonly signal?: AbortSignal;
+  /** Demo-notebook customer names (fictional) as spelling hints for the transcription. */
+  readonly customers?: readonly string[];
 }
 
 export type TranscribeResult =

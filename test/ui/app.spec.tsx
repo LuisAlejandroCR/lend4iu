@@ -129,10 +129,12 @@ describe('App', () => {
     const store = createMemoryStore({ customers: [rosa] });
     render(<App store={store} extractor={fakeExtractor()} lang="es" />);
     await screen.findByTestId('customer-row-rosa');
+    fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a Rosa' } });
     expect(screen.getByTestId('propose-btn').textContent).toBe('Proponer');
     fireEvent.click(screen.getByTestId('lang-toggle'));
     await waitFor(() => expect(screen.getByTestId('propose-btn').textContent).toBe('Propose'));
-    expect(screen.getByTestId('manual-btn').textContent).toBe('Manual entry');
+    expect(screen.getByTestId('manual-btn').getAttribute('aria-label')).toBe('Manual entry');
+    expect(screen.getByTestId('manual-btn').textContent).toBe('By hand');
     expect(screen.getByTestId('chip-example1').textContent).toBe('Lend twelve thousand to Rosa');
   });
 
