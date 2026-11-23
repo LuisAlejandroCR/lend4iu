@@ -64,6 +64,13 @@ describe('config', () => {
     expect(readAiConfig({ ...base, DEV: true })?.appCheck.debug).toBe(true);
     expect(readAiConfig({ ...base, DEV: false })?.appCheck.debug).toBe(false);
   });
+
+  it('passes a fixed debug token only in dev and only with the debug flag', () => {
+    const base = { VITE_FIREBASE_API_KEY: 'k', VITE_FIREBASE_PROJECT_ID: 'p', VITE_FIREBASE_APP_ID: 'a', VITE_APPCHECK_DEBUG_TOKEN: 'tok' };
+    expect(readAiConfig({ ...base, VITE_APPCHECK_DEBUG: 'true', DEV: true })?.appCheck.debugToken).toBe('tok');
+    expect(readAiConfig({ ...base, VITE_APPCHECK_DEBUG: 'true', DEV: false })?.appCheck.debugToken).toBeUndefined();
+    expect(readAiConfig({ ...base, DEV: true })?.appCheck.debugToken).toBeUndefined();
+  });
 });
 
 describe('selectExtractor', () => {

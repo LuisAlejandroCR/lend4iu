@@ -136,7 +136,9 @@ export function createPhraseExtractor(options: { config?: AiConfig | null; timeo
       const app = getApps()[0] ?? initializeApp({ ...cfg.firebase });
       if (cfg.appCheck.siteKey || cfg.appCheck.debug) {
         const { initializeAppCheck, ReCaptchaEnterpriseProvider } = await import('firebase/app-check');
-        if (cfg.appCheck.debug) (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+        if (cfg.appCheck.debug) {
+          (self as unknown as Record<string, unknown>).FIREBASE_APPCHECK_DEBUG_TOKEN = cfg.appCheck.debugToken ?? true;
+        }
         initializeAppCheck(app, {
           provider: new ReCaptchaEnterpriseProvider(cfg.appCheck.siteKey ?? 'debug-provider-unused'),
           isTokenAutoRefreshEnabled: true,

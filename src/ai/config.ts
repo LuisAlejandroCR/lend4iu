@@ -12,6 +12,8 @@ export interface AppCheckSettings {
   readonly siteKey?: string;
   /** Debug provider: honoured only in dev builds. */
   readonly debug: boolean;
+  /** Fixed debug token registered in the console; read from .env.development.local, dev only. */
+  readonly debugToken?: string;
 }
 
 export interface AiConfig {
@@ -33,11 +35,14 @@ export function readAiConfig(env: Env = import.meta.env as unknown as Env): AiCo
   if (!apiKey || !projectId || !appId) return null;
   const authDomain = str(env, 'VITE_FIREBASE_AUTH_DOMAIN');
   const siteKey = str(env, 'VITE_RECAPTCHA_ENTERPRISE_SITE_KEY');
+  const debug = env.VITE_APPCHECK_DEBUG === 'true' && env.DEV === true;
+  const debugToken = debug ? str(env, 'VITE_APPCHECK_DEBUG_TOKEN') : undefined;
   return {
     firebase: { apiKey, projectId, appId, ...(authDomain ? { authDomain } : {}) },
     appCheck: {
       ...(siteKey ? { siteKey } : {}),
-      debug: env.VITE_APPCHECK_DEBUG === 'true' && env.DEV === true,
+      debug,
+      ...(debugToken ? { debugToken } : {}),
     },
   };
 }
