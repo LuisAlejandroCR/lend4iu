@@ -36,14 +36,27 @@ describe('customer matching invariants', () => {
     );
   });
 
-  it('adding customers never turns an ambiguous match into a confident one', () => {
+  it('adding customers resolves an ambiguity only with a new customer matched at a stricter tier', () => {
+    // Tiers: whole alias said > every heard word in the alias > every heard word near an alias word (typos).
+    const tier = (customer: Customer, ref: string): number => {
+      const heard = normalizeName(ref).split(' ');
+      const own = normalizeName(customer.alias).split(' ');
+      if (normalizeName(customer.alias) === normalizeName(ref)) return 0;
+      if (heard.every((t) => own.includes(t))) return 1;
+      return heard.every((t) => own.some((w) => nearToken(t, w))) ? 2 : 3;
+    };
     fc.assert(
       fc.property(notebook, notebook, fc.oneof(alias, first), (base, extra, ref) => {
         const before = resolveCustomer(base, ref);
-        const more = [...base, ...extra.map((c) => ({ ...c, id: `x-${c.id}` }))];
-        const after = resolveCustomer(more, ref);
-        if (before.status === 'ambiguous') expect(after.status).toBe('ambiguous');
+        const added = extra.map((c) => ({ ...c, id: `x-${c.id}` }));
+        const after = resolveCustomer([...base, ...added], ref);
+        if (before.status !== 'ambiguous' || after.status !== 'matched') return;
+        const winner = added.find((c) => c.id === after.customerId);
+        expect(winner).toBeDefined();
+        const ambiguousTier = Math.min(...before.candidateIds.map((id) => tier(base.find((c) => c.id === id)!, ref)));
+        expect(tier(winner!, ref)).toBeLessThan(ambiguousTier);
       }),
+      { numRuns: 1000 },
     );
   });
 
