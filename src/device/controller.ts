@@ -1,5 +1,6 @@
 // controller.ts: pure state machine that maps box events plus app context to commands and effects.
 // No Preact, no I/O: the UI feeds events in and executes the returned effects. Texts are i18n keys, not strings.
+// Every flow the box starts ends on the box with a terminal ("result") card that returns to the idle card.
 
 import type { AudioClip } from '../ai/types.js';
 import type { BookId } from '../storage/types.js';
@@ -21,7 +22,17 @@ export type BoxTextKey =
   | 'box.noTranscribe'
   | 'box.blocked'
   | 'box.notUnderstood'
-  | 'box.saveFailed';
+  | 'box.saveFailed'
+  | 'box.missingCustomer'
+  | 'box.missingAmount'
+  | 'box.whichCustomer'
+  | 'box.unknownCustomer'
+  | 'box.missingKind'
+  | 'box.cantSave'
+  | 'box.retryHint';
+
+/** Why a box-started draft cannot be confirmed on the box; null means no specific reason. */
+export type DraftIssue = 'customer' | 'amount' | 'ambiguous' | 'notFound' | 'kind';
 
 export interface BoxText {
   readonly key: BoxTextKey;
@@ -37,6 +48,8 @@ export interface BoxContext {
   readonly transcribeAvailable: boolean;
   /** Short human summary of the draft, passed through as the {summary} param of box.reviewHint (the body the box draws the amount from). */
   readonly summary?: string;
+  /** The last draft the web closed (saved with Guardar or cancelled), so the box can show how it ended. */
+  readonly ended?: { readonly draftId: string; readonly outcome: 'saved' | 'cancelled'; readonly balance?: string };
 }
 
 export type ControllerEvent =
@@ -45,6 +58,8 @@ export type ControllerEvent =
   | { readonly t: 'audioFailed' }
   | { readonly t: 'context' }
   | { readonly t: 'failed' }
+  | { readonly t: 'proposed'; readonly issue: DraftIssue | null }
+  | { readonly t: 'resultDone' }
   | { readonly t: 'saved'; readonly balance?: string }
   | { readonly t: 'saveFailed' }
   | { readonly t: 'disconnected' }
@@ -58,17 +73,27 @@ export type Effect =
       readonly title: BoxText;
       readonly body?: BoxText;
       readonly draftId?: string;
+      /** Terminal card: the UI returns the box to the idle card after a short hold. */
+      readonly hold?: true;
     }
   | { readonly t: 'transcribe'; readonly clip: AudioClip }
   | { readonly t: 'confirm'; readonly draftId: string }
   | { readonly t: 'cancel'; readonly draftId: string | null };
 
-type Phase = 'idle' | 'listening' | 'awaiting_audio' | 'transcribing' | 'saving';
+type Phase = 'idle' | 'listening' | 'awaiting_audio' | 'transcribing' | 'saving' | 'result';
 
 export interface BoxController {
   handle(event: ControllerEvent, ctx: BoxContext): Effect[];
   readonly phase: Phase;
 }
+
+const ISSUE_KEYS: Record<DraftIssue, BoxTextKey> = {
+  customer: 'box.missingCustomer',
+  amount: 'box.missingAmount',
+  ambiguous: 'box.whichCustomer',
+  notFound: 'box.unknownCustomer',
+  kind: 'box.missingKind',
+};
 
 function warn(state: BoxState, title: BoxTextKey): Effect {
   return { t: 'show', state, title: { key: title } };
@@ -77,10 +102,43 @@ function warn(state: BoxState, title: BoxTextKey): Effect {
 export function createBoxController(): BoxController {
   let phase: Phase = 'idle';
   let shownDraft: string | null = null;
+  /** The draft the box itself started by voice; only those are closed by the box when they cannot be saved. */
+  let boxDraft: string | null = null;
+  /** The draft open when the current result card appeared; a different one ends the card early. */
+  let heldDraft: string | null = null;
   const confirmed = new Set<string>();
 
+  function isConfirmable(ctx: BoxContext): boolean {
+    return ctx.hasDraft && ctx.draftId !== null && ctx.confirmable && !confirmed.has(ctx.draftId);
+  }
+
+  /** A terminal card: it returns to the idle card by itself (resultDone) and never confirms anything. */
+  function result(state: BoxState, key: BoxTextKey, ctx: BoxContext, params?: BoxText['params'], body?: BoxTextKey): Effect {
+    phase = 'result';
+    heldDraft = ctx.draftId;
+    shownDraft = null;
+    boxDraft = null;
+    return {
+      t: 'show',
+      state,
+      title: params ? { key, params } : { key },
+      ...(body ? { body: { key: body } } : {}),
+      hold: true,
+    };
+  }
+
+  function idleCard(): Effect {
+    return { t: 'show', state: 'idle', title: { key: 'box.idle' }, body: { key: 'box.idleHint' } };
+  }
+
   function resync(ctx: BoxContext): Effect[] {
-    if (ctx.hasDraft && ctx.draftId !== null && ctx.confirmable && !confirmed.has(ctx.draftId)) {
+    if (shownDraft !== null && !ctx.hasDraft && ctx.ended?.draftId === shownDraft) {
+      if (ctx.ended.outcome === 'saved') {
+        return [result('saved', 'box.saved', ctx, ctx.ended.balance !== undefined ? { balance: ctx.ended.balance } : undefined)];
+      }
+      return [result('idle', 'box.cancelled', ctx)];
+    }
+    if (isConfirmable(ctx) && ctx.draftId !== null) {
       shownDraft = ctx.draftId;
       return [
         {
@@ -94,7 +152,7 @@ export function createBoxController(): BoxController {
     }
     shownDraft = null;
     if (ctx.hasDraft) return [warn('warn', 'box.blocked')];
-    return [{ t: 'show', state: 'idle', title: { key: 'box.idle' }, body: { key: 'box.idleHint' } }];
+    return [idleCard()];
   }
 
   function shortPress(ctx: BoxContext): Effect[] {
@@ -107,6 +165,7 @@ export function createBoxController(): BoxController {
         phase = 'awaiting_audio';
         return [{ t: 'send', cmd: 'stop' }, warn('thinking', 'box.thinking')];
       case 'idle':
+      case 'result':
         break;
     }
     if (ctx.hasDraft) {
@@ -118,42 +177,58 @@ export function createBoxController(): BoxController {
           { t: 'show', state: 'saving', title: { key: 'box.saving' }, draftId: ctx.draftId },
         ];
       }
+      phase = 'idle';
       return resync(ctx);
     }
-    if (ctx.book === 'private') return [warn('warn', 'box.private')];
-    if (!ctx.online) return [warn('warn', 'box.offline')];
-    if (!ctx.transcribeAvailable) return [warn('warn', 'box.noTranscribe')];
+    if (ctx.book === 'private') return [result('warn', 'box.private', ctx)];
+    if (!ctx.online) return [result('warn', 'box.offline', ctx)];
+    if (!ctx.transcribeAvailable) return [result('warn', 'box.noTranscribe', ctx)];
     phase = 'listening';
     return [{ t: 'send', cmd: 'listen' }, { t: 'show', state: 'listening', title: { key: 'box.listening' }, body: { key: 'box.listeningHint' } }];
   }
 
   function longPress(ctx: BoxContext): Effect[] {
     if (phase === 'saving') return [];
-    const wasListening = phase === 'listening';
-    phase = 'idle';
-    shownDraft = null;
     const out: Effect[] = [];
-    if (wasListening) out.push({ t: 'send', cmd: 'stop' });
-    out.push({ t: 'cancel', draftId: ctx.draftId }, warn('idle', 'box.cancelled'));
+    if (phase === 'listening') out.push({ t: 'send', cmd: 'stop' });
+    out.push({ t: 'cancel', draftId: ctx.draftId }, result('idle', 'box.cancelled', ctx));
     return out;
   }
 
   function audio(clip: AudioClip, ctx: BoxContext): Effect[] {
     if (phase !== 'listening' && phase !== 'awaiting_audio') return [];
-    if (ctx.book === 'private') {
-      phase = 'idle';
-      return [warn('warn', 'box.private')];
-    }
-    if (!ctx.online) {
-      phase = 'idle';
-      return [warn('warn', 'box.offline')];
-    }
-    if (!ctx.transcribeAvailable) {
-      phase = 'idle';
-      return [warn('warn', 'box.noTranscribe')];
-    }
+    if (ctx.book === 'private') return [result('warn', 'box.private', ctx)];
+    if (!ctx.online) return [result('warn', 'box.offline', ctx)];
+    if (!ctx.transcribeAvailable) return [result('warn', 'box.noTranscribe', ctx)];
     phase = 'transcribing';
     return [warn('thinking', 'box.thinking'), { t: 'transcribe', clip }];
+  }
+
+  function notUnderstood(ctx: BoxContext): Effect {
+    return result('error', 'box.notUnderstood', ctx, undefined, 'box.retryHint');
+  }
+
+  function onContext(ctx: BoxContext): Effect[] {
+    switch (phase) {
+      case 'saving':
+      case 'listening':
+      case 'awaiting_audio':
+        return [];
+      case 'transcribing':
+        // A draft the box can confirm already arrived; anything else waits for proposed / failed.
+        if (!isConfirmable(ctx)) return [];
+        boxDraft = ctx.draftId;
+        phase = 'idle';
+        return resync(ctx);
+      case 'result':
+        if (ctx.hasDraft && ctx.draftId !== heldDraft) {
+          phase = 'idle';
+          return resync(ctx);
+        }
+        return [];
+      case 'idle':
+        return resync(ctx);
+    }
   }
 
   return {
@@ -167,42 +242,58 @@ export function createBoxController(): BoxController {
         case 'audio':
           return audio(event.clip, ctx);
         case 'audioFailed':
-          if (phase === 'listening' || phase === 'awaiting_audio') {
-            phase = 'idle';
-            return [warn('error', 'box.notUnderstood')];
-          }
+          if (phase === 'listening' || phase === 'awaiting_audio') return [notUnderstood(ctx)];
           return [];
         case 'context':
-          if (phase === 'saving' || phase === 'listening' || phase === 'awaiting_audio') return [];
-          phase = 'idle';
-          return resync(ctx);
+          return onContext(ctx);
         case 'failed':
           if (phase !== 'transcribing') return [];
-          phase = 'idle';
-          return [warn('error', 'box.notUnderstood')];
-        case 'saved': {
-          if (phase !== 'saving') return [];
-          phase = 'idle';
-          shownDraft = null;
-          const body: BoxText =
-            event.balance === undefined ? { key: 'box.saved' } : { key: 'box.saved', params: { balance: event.balance } };
-          return [{ t: 'show', state: 'saved', title: body }];
+          return [notUnderstood(ctx)];
+        case 'proposed': {
+          if (phase !== 'transcribing') return [];
+          if (isConfirmable(ctx)) {
+            boxDraft = ctx.draftId;
+            phase = 'idle';
+            return resync(ctx);
+          }
+          const out: Effect[] = [];
+          if (ctx.hasDraft) out.push({ t: 'cancel', draftId: ctx.draftId });
+          out.push(result('error', event.issue ? ISSUE_KEYS[event.issue] : 'box.cantSave', ctx, undefined, 'box.retryHint'));
+          return out;
         }
+        case 'saved':
+          if (phase !== 'saving') return [];
+          return [result('saved', 'box.saved', ctx, event.balance === undefined ? undefined : { balance: event.balance })];
         case 'saveFailed': {
           if (phase !== 'saving') return [];
-          phase = 'idle';
           if (ctx.draftId !== null) confirmed.delete(ctx.draftId);
-          return [warn('error', 'box.saveFailed'), ...resync(ctx)];
+          const own = ctx.draftId !== null && ctx.draftId === boxDraft;
+          const card = result('error', 'box.saveFailed', ctx);
+          // A box-started draft is closed (the user repeats by voice); a web-started one stays and shows again as review.
+          return own ? [{ t: 'cancel', draftId: ctx.draftId }, card] : [card];
         }
+        case 'resultDone':
+          if (phase !== 'result') return [];
+          phase = 'idle';
+          return resync(ctx);
         case 'hello':
           // The box rebooted: drop any in-progress capture like a disconnect and redraw; a save in flight is left to finish (confirmed ids stay, so no duplicate).
           if (phase === 'saving') return [];
+          if (phase === 'transcribing') {
+            phase = 'idle';
+            shownDraft = null;
+            boxDraft = null;
+            return [{ t: 'cancel', draftId: ctx.draftId }, idleCard()];
+          }
           phase = 'idle';
           shownDraft = null;
+          boxDraft = null;
           return resync(ctx);
         case 'disconnected':
           phase = 'idle';
           shownDraft = null;
+          boxDraft = null;
+          heldDraft = null;
           return [];
       }
     },

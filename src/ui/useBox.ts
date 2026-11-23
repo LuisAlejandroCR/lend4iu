@@ -4,7 +4,8 @@
 
 import { useEffect, useRef } from 'preact/hooks';
 import type { AudioClip, PhraseExtractor } from '../ai/types.js';
-import { createBoxController, type BoxContext, type BoxTextKey, type ControllerEvent, type Effect } from '../device/controller.js';
+import { createBoxController, type BoxContext, type BoxTextKey, type ControllerEvent, type DraftIssue, type Effect } from '../device/controller.js';
+import { createEndpointer } from '../device/endpoint.js';
 import type { BookId } from '../storage/types.js';
 import type { Lang, MessageKey, T } from '../i18n/index.js';
 import type { VoiceReview } from '../voice/types.js';
@@ -24,7 +25,9 @@ interface Args {
   readonly getReview: () => VoiceReview | null;
   readonly reviewSig: string | null;
   readonly boxStatus: string;
-  readonly proposeSpoken: (phrase: string, amountOnly: boolean, signal: AbortSignal) => Promise<'proposed' | 'unusable' | 'none'>;
+  readonly proposeSpoken: (phrase: string, amountOnly: boolean, signal: AbortSignal) => Promise<{ outcome: 'proposed' | 'unusable' | 'none'; issue: DraftIssue | null }>;
+  /** The last draft the web closed, so the box can end a review it was showing with the right card. */
+  readonly getDraftEnd: () => { draftId: string; outcome: 'saved' | 'cancelled'; balanceCop?: number } | null;
   readonly closeDraft: () => void;
   readonly narrator: Narrator;
   readonly narrationOn: boolean;
@@ -44,9 +47,15 @@ const SPOKEN_KEYS: Partial<Record<BoxTextKey, MessageKey>> = {
   'box.noTranscribe': 'boxSay_noTranscribe',
   'box.saveFailed': 'boxSay_saveFailed',
   'box.blocked': 'boxSay_blocked',
+  'box.missingCustomer': 'boxSay_missingCustomer',
+  'box.missingAmount': 'boxSay_missingAmount',
+  'box.whichCustomer': 'boxSay_whichCustomer',
+  'box.unknownCustomer': 'boxSay_unknownCustomer',
+  'box.missingKind': 'boxSay_missingKind',
+  'box.cantSave': 'boxSay_cantSave',
 };
 
-const BOX_EVENTS: ReadonlyArray<ControllerEvent['t']> = ['button', 'audio', 'audioFailed', 'failed', 'saved', 'saveFailed'];
+const BOX_EVENTS: ReadonlyArray<ControllerEvent['t']> = ['button', 'audio', 'audioFailed', 'failed', 'proposed', 'saved', 'saveFailed'];
 
 function draftIdOf(review: VoiceReview): string | null {
   try {
@@ -58,7 +67,7 @@ function draftIdOf(review: VoiceReview): string | null {
 }
 
 const BODY_MAX = 60;
-/** Result cards (saved, cancelled, errors) return to the start card after this long unless something else happens first. */
+/** Terminal cards (saved, cancelled, errors, warnings) return to the idle card after this long unless something else happens first. */
 export const RESULT_HOLD_MS = 4_000;
 /** Upper bound on how long the box waits for the spoken "listening" line before it starts recording. */
 export const LISTEN_CUE_MAX_MS = 3_000;
@@ -86,6 +95,9 @@ export function useBox(args: Args): void {
   const saved = useRef<{ name: string; balance: number } | null>(null);
   const resultTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingListen = useRef<(() => void) | null>(null);
+  const endpointer = useRef(createEndpointer());
+  /** The web stopped the box because nobody spoke: the clip that follows is not sent to transcribe. */
+  const silentStop = useRef(false);
 
   function clearResultTimer(): void {
     if (resultTimer.current) clearTimeout(resultTimer.current);
@@ -102,6 +114,8 @@ export function useBox(args: Args): void {
   /** The spoken cue plays before the box opens its mic, so the computer speaker is not recorded with the phrase. */
   function startListening(): void {
     const a = latest.current;
+    endpointer.current.reset();
+    silentStop.current = false;
     if (!a.narrationOn) {
       a.box.listen();
       return;
@@ -126,6 +140,7 @@ export function useBox(args: Args): void {
     const review = a.getReview();
     const confirmable = review !== null && a.draftId !== null && draftIdOf(review) === a.draftId;
     const summary = review ? boxSummary(a.t, review) : undefined;
+    const end = a.getDraftEnd();
     return {
       book: a.book,
       hasDraft: a.draftId !== null,
@@ -134,6 +149,9 @@ export function useBox(args: Args): void {
       online: a.online,
       transcribeAvailable: a.book === 'demo' && a.extractor.configured && typeof a.extractor.transcribe === 'function',
       ...(summary ? { summary } : {}),
+      ...(end
+        ? { ended: { draftId: end.draftId, outcome: end.outcome, ...(end.balanceCop !== undefined ? { balance: formatCop(end.balanceCop) } : {}) } }
+        : {}),
     };
   }
 
@@ -206,17 +224,25 @@ export function useBox(args: Args): void {
   }
 
   function dispatch(event: ControllerEvent): void {
-    clearResultTimer();
-    if (event.t === 'disconnected' || event.t === 'hello') pendingListen.current = null;
-    else if (event.t === 'button' || event.t === 'audio' || event.t === 'audioFailed') flushListen();
+    if (event.t === 'disconnected' || event.t === 'hello') {
+      clearResultTimer();
+      pendingListen.current = null;
+    } else if (event.t === 'button' || event.t === 'audio' || event.t === 'audioFailed') {
+      clearResultTimer();
+      flushListen();
+    }
     const effects = controller.current.handle(event, context());
     run(effects, event);
     const shown = effects.filter((effect): effect is Extract<Effect, { t: 'show' }> => effect.t === 'show').pop();
-    if (shown && (shown.state === 'saved' || shown.state === 'error' || shown.title.key === 'box.cancelled')) {
-      resultTimer.current = setTimeout(() => {
-        resultTimer.current = null;
-        if (latest.current.boxStatus === 'connected') dispatch({ t: 'context' });
-      }, RESULT_HOLD_MS);
+    if (shown) {
+      // Only a new card moves the timer: context events that change nothing must not cancel a running hold.
+      clearResultTimer();
+      if (shown.hold) {
+        resultTimer.current = setTimeout(() => {
+          resultTimer.current = null;
+          if (latest.current.boxStatus === 'connected') dispatch({ t: 'resultDone' });
+        }, RESULT_HOLD_MS);
+      }
     }
     if (event.t === 'failed' || event.t === 'audioFailed') awaitingTranscript.current = false;
   }
@@ -239,9 +265,11 @@ export function useBox(args: Args): void {
         return;
       }
       latest.current.onHeard(result.text.trim());
-      await latest.current.proposeSpoken(result.text, false, own.signal);
-      // A usable draft already moved the box through the context event; anything else is not understood.
-      if (!own.signal.aborted) dispatch({ t: 'failed' });
+      const proposal = await latest.current.proposeSpoken(result.text, false, own.signal);
+      if (own.signal.aborted) return;
+      // The controller decides: a confirmable draft goes to review, any other draft is closed with a "falta ..." card.
+      if (proposal.outcome === 'proposed') dispatch({ t: 'proposed', issue: proposal.issue });
+      else dispatch({ t: 'failed' });
     } catch {
       if (!own.signal.aborted) dispatch({ t: 'failed' });
     }
@@ -270,7 +298,23 @@ export function useBox(args: Args): void {
     const { box } = latest.current;
     const offs = [
       box.on('button', ({ press }) => dispatch({ t: 'button', press })),
-      box.on('audio', (clip) => dispatch({ t: 'audio', clip })),
+      box.on('audioChunk', ({ seq, pcm }) => {
+        if (controller.current.phase !== 'listening') return;
+        if (seq === 0) endpointer.current.reset();
+        const decision = endpointer.current.push(pcm);
+        if (decision === null) return;
+        // Same as a short press: the box stops and sends what it has.
+        silentStop.current = decision === 'no_speech';
+        dispatch({ t: 'button', press: 'short' });
+      }),
+      box.on('audio', (clip) => {
+        if (silentStop.current) {
+          silentStop.current = false;
+          dispatch({ t: 'audioFailed' });
+          return;
+        }
+        dispatch({ t: 'audio', clip });
+      }),
       box.on('audioFailed', () => dispatch({ t: 'audioFailed' })),
       box.on('disconnect', () => dispatch({ t: 'disconnected' })),
       box.on('hello', () => dispatch({ t: 'hello' })),

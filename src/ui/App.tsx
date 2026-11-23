@@ -16,6 +16,7 @@ import { ErrorBoundary } from './ErrorBoundary.js';
 import { ReviewForm, type DraftInit, type StatusTone } from './ReviewForm.js';
 import { VoiceControl } from './VoiceControl.js';
 import { BoxPanel, type BoxLike } from './BoxPanel.js';
+import type { DraftIssue } from '../device/controller.js';
 import { useBox } from './useBox.js';
 import { BoxConnection } from '../device/box.js';
 import type { VoicePlatform, VoiceReview } from '../voice/types.js';
@@ -38,6 +39,7 @@ export interface AppProps {
 }
 
 
+type Proposal = { outcome: 'proposed' | 'unusable' | 'none'; issue: DraftIssue | null };
 type Pending = { readonly type: 'reverse'; readonly target: Movement } | { readonly type: 'reset' } | null;
 
 export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp, narrator: narratorProp }: AppProps) {
@@ -63,6 +65,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const [device, setDevice] = useState<DeviceModelStatus | null>(null);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const extractAbort = useRef<AbortController | null>(null);
+  const draftEnd = useRef<{ draftId: string; outcome: 'saved' | 'cancelled'; balanceCop?: number } | null>(null);
   const reversalIds = useRef(new Map<string, string>());
   const voiceReview = useRef<VoiceReview | null>(null);
   const receiveVoiceReview = useCallback((next: VoiceReview | null) => { voiceReview.current = next; queueMicrotask(() => setReviewSig(voiceReview.current?.fingerprint ?? null)); }, []);
@@ -127,14 +130,15 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     openManual();
   }
 
-  async function propose(override?: string, signal?: AbortSignal, rejectEmpty = false): Promise<'proposed' | 'unusable' | 'none'> {
+  async function propose(override?: string, signal?: AbortSignal, rejectEmpty = false): Promise<Proposal> {
     const phrase = (override ?? text).trim();
-    if (signal?.aborted) return 'none';
-    if (!phrase || proposing) return 'none';
+    const none: Proposal = { outcome: 'none', issue: null };
+    if (signal?.aborted) return none;
+    if (!phrase || proposing) return none;
     if (!extractor.configured) {
       say('msgNotConfigured', 'info');
       openManual();
-      return 'none';
+      return none;
     }
     const book = store.book;
     const controller = new AbortController();
@@ -147,11 +151,11 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     try {
       const customerNames = ledger.customers.map((c) => c.alias);
       const result = await extractor.extract({ text: phrase, lang, book, signal: controller.signal, customers: customerNames });
-      if (stale() || book !== store.book) return 'none';
+      if (stale() || book !== store.book) return none;
       if (!result.ok) {
         say(`err_${result.error}`, 'info');
         openManual();
-        return 'none';
+        return none;
       }
       // The model only proposes; explicit verbs and names said in the phrase fill what it left empty.
       const suggestion = repairSuggestion(parseSuggestion(result.raw).suggestion, phrase, ledger.customers);
@@ -159,7 +163,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       if (rejectEmpty && suggestion.amountCop === undefined && !suggestion.customerRef) {
         setDraft(null);
         say('msgNotUnderstood', 'info');
-        return 'unusable';
+        return { outcome: 'unusable', issue: null };
       }
       const built = buildDraft(newId(), suggestion, ledger.customers);
       const matched = built.customer.status === 'matched' ? built.customer.customerId : '';
@@ -176,12 +180,19 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       if (built.customer.status === 'ambiguous') say('msgAmbiguous', 'info');
       else if (notFoundRef) say('msgNotFound', 'info', { name: notFoundRef });
       else say('msgProposed', 'info');
-      return 'proposed';
+      const issue: DraftIssue | null =
+        built.customer.status === 'missing' ? 'customer'
+        : built.customer.status === 'ambiguous' ? 'ambiguous'
+        : built.customer.status === 'not_found' ? 'notFound'
+        : suggestion.amountCop === undefined ? 'amount'
+        : suggestion.kind === 'unknown' ? 'kind'
+        : null;
+      return { outcome: 'proposed', issue };
     } catch {
-      if (stale()) return 'none';
+      if (stale()) return none;
       say('err_unknown', 'info');
       openManual();
-      return 'none';
+      return none;
     } finally {
       signal?.removeEventListener('abort', abort);
       if (extractAbort.current === controller) {
@@ -191,11 +202,11 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     }
   }
 
-  async function proposeSpoken(phrase: string, amountOnly: boolean, signal: AbortSignal): Promise<'proposed' | 'unusable' | 'none'> {
+  async function proposeSpoken(phrase: string, amountOnly: boolean, signal: AbortSignal): Promise<Proposal> {
     let entry = phrase;
     if (amountOnly) {
       const review = voiceReview.current;
-      if (!review) return 'none';
+      if (!review) return { outcome: 'none', issue: null };
       entry = lang === 'es'
         ? `${review.kind === 'charge' ? 'Fíele' : 'Abono de'} ${phrase} a ${review.customer}`
         : `${review.kind === 'charge' ? 'Put on tab' : 'Payment'} ${phrase} for ${review.customer}`;
@@ -204,6 +215,10 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     // Let the draft render and publish its current, validated confirmation callback.
     await new Promise((resolve) => setTimeout(resolve, 0));
     return outcome;
+  }
+
+  function markEnded(outcome: 'saved' | 'cancelled', balanceCop?: number) {
+    if (draft) draftEnd.current = { draftId: draft.draftId, outcome, ...(balanceCop !== undefined ? { balanceCop } : {}) };
   }
 
   function changeNarration(on: boolean) {
@@ -298,7 +313,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   );
   const pendingMovement = pending?.type === 'reverse' ? pending.target : null;
   const owner = pendingMovement ? ledger.customers.find((c) => c.id === pendingMovement.customerId) : undefined;
-  useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null), narrator, narrationOn: narration, customers: ledger.customers.map((c) => c.alias), onHeard: setHeard });
+  useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, getDraftEnd: () => draftEnd.current, closeDraft: () => setDraft(null), narrator, narrationOn: narration, customers: ledger.customers.map((c) => c.alias), onHeard: setHeard });
   const statusText = status.key ? t(status.key, status.params) : '';
 
   return (
@@ -342,7 +357,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
 
         <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`} status={aiPill}
           {...(voicePlatform ? { platform: voicePlatform } : {})}
-          getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)}
+          getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => { markEnded('cancelled'); setDraft(null); }}
           customers={() => ledger.customers.map((c) => c.alias)}
           onSubmit={() => void propose()}
           leading={
@@ -378,7 +393,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
 
         <ErrorBoundary message={t('renderError')}>
         {draft && <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
-          onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />}
+          onLedger={setLedger} onStatus={say} onDone={(balanceCop) => { markEnded('saved', balanceCop); setDraft(null); }} onCancel={() => { markEnded('cancelled'); setDraft(null); }} onVoiceReview={receiveVoiceReview} />}
         </ErrorBoundary>
 
 

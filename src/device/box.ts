@@ -26,6 +26,8 @@ export interface ShowArgs {
 export interface BoxEvents {
   hello: { readonly fw: string };
   button: { readonly press: PressKind };
+  /** One decoded PCM chunk while the box records (16 kHz s16le), for the web-side end-of-speech check. */
+  audioChunk: { readonly seq: number; readonly pcm: Uint8Array };
   audio: AudioClip;
   audioFailed: { readonly reason: AudioFailure };
   disconnect: undefined;
@@ -184,6 +186,7 @@ export class BoxConnection {
       case 'audio': {
         const r = this.assembler.push(msg.seq, msg.pcm);
         if (!r.ok) this.emit('audioFailed', { reason: r.reason });
+        else this.emit('audioChunk', { seq: msg.seq, pcm: r.pcm });
         break;
       }
       case 'audio_end': {

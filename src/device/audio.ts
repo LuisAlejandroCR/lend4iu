@@ -11,7 +11,7 @@ export const MAX_PCM_BYTES = (SAMPLE_RATE * BYTES_PER_SAMPLE * MAX_CLIP_MS) / 10
 const MIN_PCM_BYTES = (SAMPLE_RATE * BYTES_PER_SAMPLE * MIN_CLIP_MS) / 1000;
 
 export type AudioFailure = 'gap' | 'too_long' | 'bad_data' | 'too_short' | 'no_audio';
-export type PushResult = { readonly ok: true } | { readonly ok: false; readonly reason: AudioFailure };
+export type PushResult = { readonly ok: true; readonly pcm: Uint8Array } | { readonly ok: false; readonly reason: AudioFailure };
 
 function base64ToBytes(b64: string): Uint8Array | null {
   try {
@@ -89,7 +89,7 @@ export class AudioAssembler {
     this.parts.push(pcm);
     this.bytes += pcm.length;
     this.nextSeq += 1;
-    return { ok: true };
+    return { ok: true, pcm };
   }
 
   /** Ends the clip. endSeq must be the last chunk's seq or the chunk count. Clears buffers afterwards. */

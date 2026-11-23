@@ -32,7 +32,7 @@ interface Props {
   readonly newId: () => string;
   readonly onLedger: (state: LedgerState) => void;
   readonly onStatus: (key: MessageKey, tone: StatusTone, params?: Params) => void;
-  readonly onDone: () => void;
+  readonly onDone: (balanceCop?: number) => void;
   readonly onCancel: () => void;
   readonly onVoiceReview?: (review: VoiceReview | null) => void;
 }
@@ -131,8 +131,9 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
         const balance = formatCop(balanceOf(result.state, customer.id));
         const key = result.duplicate ? 'savedDuplicate' : kind === 'charge' ? 'savedCharge' : 'savedPayment';
         onStatus(key, 'ok', { amount: formatCop(amount), name: customer.alias, balance });
-        onDone();
-        return balanceOf(result.state, customer.id);
+        const newBalance = balanceOf(result.state, customer.id);
+        onDone(newBalance);
+        return newBalance;
       } else {
         onStatus(`rej_${result.reason}`, 'error', { balance: formatCop(balanceOf(ledger, customer.id)) });
         setFailedBefore(true);
