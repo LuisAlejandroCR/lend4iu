@@ -52,7 +52,7 @@ Tamaños con ese FQBN (partición de app de 3 145 728 bytes, RAM estática de 32
 | t2_screen | 340 727 B (10 %) | 23 780 B (7 %) |
 | t3_button | 302 600 B (9 %) | 22 824 B (6 %) |
 | t4_mic | 331 332 B (10 %) | 29 328 B (8 %) |
-| lend4iu-box | 2 183 899 B (69 %) | 37 284 B (11 %) |
+| lend4iu-box (Trazo vivo) | 2 178 599 B (69 %) | 38 036 B (11 %) |
 
 El tamaño del firmware lo dominan las fuentes `lgfxJapanGothic` (5 tamaños); el sprite de 150 KB va en PSRAM, no en RAM estática.
 
@@ -67,49 +67,56 @@ El tamaño del firmware lo dominan las fuentes `lgfxJapanGothic` (5 tamaños); e
 
 ## Estados y contraste
 
-Texto sobre fondo, razón de contraste WCAG 2.x (mínimo exigido 4,5:1). «Acento» es la regla bajo el título,
-el monto de `review` y los gráficos animados (medidor, lápiz, giro, visto).
+La pantalla mantiene un fondo oscuro y texto claro; el trazo cobre comparte identidad con la web.
+Verde suave identifica el guardado; ámbar y coral acompañan avisos y errores. El título sigue nombrando
+el estado, de modo que el significado no depende del color. Texto, nombres y montos permanecen quietos.
 
 | Estado | Fondo | Texto | Contraste texto | Acento | Contraste acento |
 |---|---|---|---|---|---|
-| idle (neutro oscuro) | `#1E2430` | `#F2F4F8` | 14,12:1 | `#9DB4D6` | 7,36:1 |
-| listening (azul, medidor de voz) | `#0B3D91` | `#FFFFFF` | 10,04:1 | `#FFFFFF` | 10,04:1 |
-| thinking (índigo oscuro, lápiz escribiendo) | `#2A1F4D` | `#FFFFFF` | 14,98:1 | `#FFD54A` | 10,61:1 |
-| review (casi negro, monto grande) | `#10151F` | `#FFFFFF` | 18,28:1 | `#FFD54A` | 12,94:1 |
-| saving (verde azulado oscuro) | `#0F3B46` | `#FFFFFF` | 12,11:1 | `#FFFFFF` | 12,11:1 |
-| saved (verde oscuro) | `#0B5D1E` | `#FFFFFF` | 8,08:1 | `#FFFFFF` | 8,08:1 |
-| warn (amarillo) | `#FFC107` | `#1A1A1A` | 10,68:1 | `#1A1A1A` | 10,68:1 |
-| error (rojo) | `#B00020` | `#FFFFFF` | 7,33:1 | `#FFFFFF` | 7,33:1 |
+| idle, listening, thinking, review, saving | `#1E2430` | `#F2F4F8` | 14,12:1 | `#E7B7A3` | 8,67:1 |
+| saved | `#1E2430` | `#F2F4F8` | 14,12:1 | `#ACD5C1` | 9,66:1 |
+| warn | `#1E2430` | `#F2F4F8` | 14,12:1 | `#F5C39E` | 9,76:1 |
+| error | `#1E2430` | `#F2F4F8` | 14,12:1 | `#FFC0B7` | 9,98:1 |
 
-Cálculo: luminancia relativa sRGB WCAG, `(L1 + 0,05) / (L2 + 0,05)`, con un script de `node` de una línea por par.
-Los colores son RGB888 en el código y LovyanGFX los convierte; el orden de bytes real se confirma en la placa
-con `t2_screen` (franjas R, G, B) antes de confiar en la paleta.
+Cálculo: luminancia relativa sRGB WCAG, `(L1 + 0,05) / (L2 + 0,05)`. Las razones corresponden al texto
+principal y al núcleo del trazo, no a su halo decorativo. LovyanGFX convierte RGB888 al panel; esta paleta
+nueva todavía requiere inspección física de color y contraste.
 
-Tarjeta: título ≤ 18 caracteres (fuente 28, baja a 24 o 20 si no cabe), regla de acento, cuerpo ≤ 60 caracteres
-con salto de línea por palabra (fuente 32, baja a 28, 24, 20 hasta que quepa). En `review` el primer `$ 12.000`
-del cuerpo se dibuja aparte en fuente 40. El cuadro estático se dibuja en un sprite de PSRAM (240×320×16 bit);
-el movimiento va aparte, por estado, en un sprite pequeño de RAM (se lee `width()`/`height()`, sin tamaños fijos).
+Tarjeta: título ≤ 18 caracteres (fuente 28, baja a 24 o 20 si no cabe), cuerpo ≤ 60 caracteres con salto
+por palabra (fuente 32, baja a 28, 24 o 20). En `review`, el primer monto del cuerpo se dibuja completo en
+fuente 40 o 32 desde el primer cuadro: no hay contador ni valores intermedios. La franja inferior conserva
+las indicaciones de apretón corto y largo. El texto ocupa un área separada de la animación.
 
-Animaciones (procedurales, sin bitmaps; `Cards::tick(now)` las avanza una vez por vuelta de `loop()`):
+### Trazo vivo
+
+Un mismo trazo de 49 puntos conserva la última forma dibujada y se transforma en la siguiente durante
+450 ms con freno suave. El fondo queda estable, sin cambios de pantalla a azul, índigo o verde completo.
 
 | Estado | Qué se ve |
 |---|---|
-| idle | 3–4 renglones tenues (fondo un poco más claro) detrás del texto, como cuaderno; abajo un círculo que «respira» (radio sube y baja en 2 s) dentro de un anillo fijo |
-| listening | 9 barras redondeadas centradas abajo, alturas según el nivel real del micrófono (`Cards::setLevel(rms)` desde `serviceMic()`); escala logarítmica (ruido de cuarto ~100 = barras bajas, voz 300–4600 = llenas), ataque rápido, caída lenta y desfase por barra |
-| thinking | línea punteada que crece sobre un renglón con un lápiz en la punta, ciclo de 1,4 s (1,2 s escribiendo + pausa); sustituye a los tres puntos |
-| review | el monto cuenta de `$ 0` al valor en 500 ms con freno suave, con puntos de miles; si no es un monto simple (coma decimal, más de 12 cifras) se dibuja fijo. Abajo, franja de 36 px: pastilla corta «corto» y pastilla larga «largo» (apretón corto y largo) |
-| saving | arco que gira (0,9 s por vuelta) sobre un aro tenue |
-| saved | visto de 6 px dibujado trazo por trazo en 350 ms; queda fijo |
-| warn | el cuerpo sube 20 px desde abajo en 200 ms; el título queda quieto |
-| error | el contenido tiembla ±6 px, 3 ciclos en 300 ms, y se asienta |
+| idle | Una línea cobre con respiración suave |
+| listening | La línea ondula según el nivel real del micrófono; en silencio se aplana. Conserva escala logarítmica, ataque rápido y caída lenta |
+| thinking | El trazo se recoge en un lazo que se mueve mientras llega el borrador |
+| review | Se extiende como subrayado y queda quieto; el monto permanece completo y estático |
+| saving | Se recoge y pulsa suavemente mientras la web confirma el registro |
+| saved | Un pequeño gesto de asentamiento termina en un subrayado verde suave |
+| warn | El trazo se abre en dos segmentos de color ámbar y queda quieto |
+| error | Una ondulación coral fija acompaña el título de error; el texto no tiembla |
 
-Todas terminan en un cuadro estático limpio; un `show` nuevo cancela la animación en curso. Sin `delay()` en el código de dibujo.
+`review`, `saved`, `warn` y `error` detienen los redibujos al completar 650 ms; los demás continúan hasta
+el próximo `show`. No se agregan bitmaps ni `delay()` al dibujo; el botón y la confirmación siguen siendo
+responsabilidad del mismo flujo de la web. Los pitidos existentes se conservan.
 
-Regla de tiempo (el micrófono tiene un anillo DMA de 90 ms y el empuje de 240×320 a 20 MHz tarda ~60 ms): mientras
-la tarjeta es `listening` nunca se empuja el cuadro entero. El cuadro estático de `listening` sale en 7 bandas de
-48 filas (23 KB, ~9 ms) una por vuelta, y el medidor es un sprite de 176×64 (22,5 KB, ~9 ms) cada 40 ms como máximo.
-`tick()` hace a lo sumo un empuje por llamada, así que dibujar bloquea ≲ 12 ms (empuje + copia del fondo + trazado),
-bajo el límite de 25 ms. Los empujes de cuadro entero o grandes (`error`, `warn`) solo ocurren en estados que no graban.
+El cuadro estático usa PSRAM. El trazo usa un único sprite de 176×64×16 bit (22 528 bytes), con dos capas
+procedurales y un máximo de un cuadro cada 40 ms. Mientras `listening` está activo, el cuadro estático
+sigue saliendo en bandas de 48 filas (23 040 bytes en el panel de 240 px), una por vuelta del bucle.
+`tick()` transmite como máximo una banda o un sprite por llamada. Dos `static_assert` impiden superar
+24 KiB por transferencia con estas dimensiones.
+
+La transferencia conserva el presupuesto de bytes anterior, pero el costo de generar las curvas es nuevo.
+**Pendiente en placa:** medir tiempo de dibujo, comprobar fluidez y ejecutar una captura de audio con
+secuencias completas mientras se anima. La evidencia del medidor anterior en `BUILD_LOG.md`, fila 9,
+no verifica el rendimiento del trazo nuevo.
 
 Tildes: fuente `lgfxJapanGothic` de LovyanGFX (IPAGothic en formato u8g2). Su mapa de caracteres
 (`Fonts/IPA/ja.map` de la librería) arranca con el rango 32–255, o sea todo Latin-1: á é í ó ú ñ ü ¿ ¡ incluidos.
@@ -137,6 +144,7 @@ Verificar un log capturado: `node firmware/tools/protocol_check.mjs captura.log`
 
 ## Estado en la placa real (2026-11-22)
 
-Flasheado y confirmado con el operador: ver `BUILD_LOG.md` (filas 1–7) y `PINOUT.md` («Pantalla real»). La pantalla
-es 240×320 vertical (modo ILI9342, rot 1, invertida, SPI 20 MHz); las tarjetas se diseñan para ese tamaño. Fila 8
-(flujo completo con la web, fiado y abono por voz confirmados con el botón) ✅.
+El hardware y el firmware anterior fueron flasheados y confirmados con el operador: ver `BUILD_LOG.md`
+(filas 1–9) y `PINOUT.md` («Pantalla real»). La pantalla es 240×320 vertical (modo ILI9342, rot 1,
+invertida, SPI 20 MHz). El flujo completo con la web está documentado en la fila 8. El rediseño «Trazo vivo»
+requiere un nuevo flasheo y verificación física; la fila 10 separa esa comprobación pendiente de la evidencia previa.

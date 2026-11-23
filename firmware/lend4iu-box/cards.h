@@ -1,6 +1,6 @@
-// cards.h: full-screen state cards for the lend4iu box (idle, listening, thinking, review, saving, saved, warn, error).
-// Static frame in a PSRAM sprite, per-state procedural motion through one small RAM sprite (<= 24 KB per push, every 40 ms);
-// Listening never gets a full-frame push (banded), so the mic DMA ring is never starved. UTF-8 Spanish via lgfxJapanGothic.
+// cards.h: state cards with one copper ink trace that morphs between the eight lend4iu box states.
+// Static text and amounts stay in PSRAM; motion uses a 176x64 sprite at most every 40 ms.
+// Listening sends the static frame in bands to leave time for microphone capture.
 #pragma once
 #include <Arduino.h>
 #include <math.h>
@@ -20,19 +20,19 @@ enum class BoxState : uint8_t { Idle, Listening, Thinking, Review, Saving, Saved
 struct Palette {
   uint32_t bg;
   uint32_t fg;
-  uint32_t accent;  // title rule, amount, motion glyphs; always a high-contrast colour against bg
+  uint32_t accent;
 };
 
 // Order matches BoxState. Contrast ratios (WCAG, fg/bg and accent/bg) are written in firmware/README.md.
 constexpr Palette PALETTES[8] = {
-    {0x1E2430, 0xF2F4F8, 0x9DB4D6},  // idle: neutral dark
-    {0x0B3D91, 0xFFFFFF, 0xFFFFFF},  // listening: blue
-    {0x2A1F4D, 0xFFFFFF, 0xFFD54A},  // thinking: dark indigo
-    {0x10151F, 0xFFFFFF, 0xFFD54A},  // review: near black, amount in amber
-    {0x0F3B46, 0xFFFFFF, 0xFFFFFF},  // saving: dark teal
-    {0x0B5D1E, 0xFFFFFF, 0xFFFFFF},  // saved: dark green
-    {0xFFC107, 0x1A1A1A, 0x1A1A1A},  // warn: yellow / near black
-    {0xB00020, 0xFFFFFF, 0xFFFFFF},  // error: red / white
+    {0x1E2430, 0xF2F4F8, 0xE7B7A3},  // idle
+    {0x1E2430, 0xF2F4F8, 0xE7B7A3},  // listening
+    {0x1E2430, 0xF2F4F8, 0xE7B7A3},  // thinking
+    {0x1E2430, 0xF2F4F8, 0xE7B7A3},  // review
+    {0x1E2430, 0xF2F4F8, 0xE7B7A3},  // saving
+    {0x1E2430, 0xF2F4F8, 0xACD5C1},  // saved
+    {0x1E2430, 0xF2F4F8, 0xF5C39E},  // warn
+    {0x1E2430, 0xF2F4F8, 0xFFC0B7},  // error
 };
 
 static inline lgfx::rgb888_t rgb(uint32_t c) {
@@ -96,8 +96,6 @@ inline void asciiFold(const char *src, char *dst, size_t dstSize) {
 }
 #endif
 
-enum class Anim : uint8_t { None, Breath, Meter, Pencil, Count, Spin, Check, Slide, Shake };
-
 class Cards {
  public:
   bool begin() {
@@ -125,7 +123,8 @@ class Cards {
 
   void show(BoxState state, const char *titleIn, const char *bodyIn) {
     if (!ready_) return;
-    anim_ = Anim::None;  // a new card cancels any motion in progress
+    moving_ = false;
+    for (int i = 0; i < TRACE_POINTS; i++) from_[i] = trace_[i];
     pushRow_ = pushEnd_ = 0;
     const Palette &pal = PALETTES[(uint8_t)state];
     char title[TITLE_MAX_CP * 4 + 1];
@@ -162,47 +161,11 @@ class Cards {
     }
     canvas_.setFont(titleFont);
     canvas_.drawString(title, w_ / 2, MARGIN);
-    const int ruleY = MARGIN + canvas_.fontHeight() + 4;
-    canvas_.fillRect(MARGIN, ruleY, w_ - 2 * MARGIN, 3, rgb(pal.accent));
-    bodyTop_ = ruleY + 4;
+    int top = MARGIN + canvas_.fontHeight() + 12;
+    const int traceY = h_ - HINT_H - TRACE_H - 8;
+    const int bottom = traceY - 8;
 
-    int top = ruleY + 12;
-    int bottom = h_ - MARGIN;
-    Anim want = Anim::None;
-    switch (state) {
-      case BoxState::Idle:
-        bottom = h_ - 76;
-        want = Anim::Breath;
-        drawRuledLines(top, bottom);
-        break;
-      case BoxState::Listening:
-        bottom = h_ - 76;
-        want = Anim::Meter;
-        break;
-      case BoxState::Thinking:
-        bottom = h_ - 72;
-        want = Anim::Pencil;
-        break;
-      case BoxState::Review:
-        bottom = h_ - HINT_H - 4;
-        break;
-      case BoxState::Saving:
-        bottom = h_ - 76;
-        want = Anim::Spin;
-        break;
-      case BoxState::Saved:
-        bottom = h_ - 92;
-        want = Anim::Check;
-        break;
-      case BoxState::Warn:
-        want = Anim::Slide;
-        break;
-      case BoxState::Error:
-        want = Anim::Shake;
-        break;
-    }
-
-    // Review: the amount is shown large on its own line (counted up when it is a plain "$ 12.000").
+    // The complete amount is visible before confirmation; only the ink trace moves.
     char amount[24];
     amount[0] = 0;
     if (state == BoxState::Review && extractAmount(body, amount, sizeof(amount))) {
@@ -212,69 +175,27 @@ class Cards {
         big = &lgfx::fonts::lgfxJapanGothic_32;
         canvas_.setFont(big);
       }
-      const int ah = canvas_.fontHeight();
       amountFont_ = big;
-      if (parseAmount(amount)) {
-        amountY_ = top;
-        amountH_ = ah;
-        want = Anim::Count;
-      } else {
-        drawAmountStatic(amount, top);
-      }
+      const int ah = canvas_.fontHeight();
+      drawAmountStatic(amount, top);
       top += ah + 6;
     }
 
     drawWrapped(body, top, bottom);
 
     if (state == BoxState::Review) drawHintStrip();
-    if (state == BoxState::Thinking) {
-      canvas_.drawFastHLine((w_ - 200) / 2, h_ - 68 + 38, 200, rgb(mixRgb(pal.bg, pal.fg, 70)));
-    }
-
-    // Motion region (one small RAM sprite per state; every push is <= 24 KB).
-    switch (want) {
-      case Anim::Breath:
-      case Anim::Spin:
-        if (!setRegion((w_ - 64) / 2, h_ - 72, 64, 64)) want = Anim::None;
-        break;
-      case Anim::Meter:
-        if (!setRegion((w_ - 176) / 2, h_ - 72, 176, 64)) want = Anim::None;
-        break;
-      case Anim::Pencil:
-        if (!setRegion((w_ - 200) / 2, h_ - 68, 200, 56)) want = Anim::None;
-        break;
-      case Anim::Check:
-        if (!setRegion((w_ - 96) / 2, h_ - 88, 96, 80)) want = Anim::None;
-        break;
-      case Anim::Count:
-        if (!setRegion(0, amountY_, w_, amountH_ + 2)) {
-          want = Anim::None;
-          drawAmountStatic(amount, amountY_);
-        }
-        break;
-      default:
-        break;
-    }
+    moving_ = setRegion((w_ - TRACE_W) / 2, traceY, TRACE_W, TRACE_H);
 
     const uint32_t now = millis();
     if (state == BoxState::Listening) {
       pushRow_ = 0;  // banded: tick() sends BAND_ROWS rows per loop, never a full frame while recording
       pushEnd_ = h_;
-      anim_ = want;
       tick(now);
       return;
     }
-    if (state == BoxState::Warn) {
-      // Title part now, the body slides in afterwards (tick); the rest of the screen is cleared to the card colour.
-      tft_.pushImage(0, 0, w_, bodyTop_, bufRow(0));
-      tft_.fillRect(0, bodyTop_, w_, h_ - bodyTop_, bg_);
-    } else {
-      canvas_.pushSprite(&tft_, 0, 0);
-    }
-    anim_ = want;
+    canvas_.pushSprite(&tft_, 0, 0);
     animStart_ = now;
     lastFrame_ = 0;
-    prevDy_ = SLIDE_PX;
     tick(now);
   }
 
@@ -292,7 +213,7 @@ class Cards {
       }
       return;
     }
-    if (anim_ == Anim::None) return;
+    if (!moving_) return;
     if (lastFrame_ != 0 && (int32_t)(now - lastFrame_) < FRAME_MS) return;
     lastFrame_ = now ? now : 1;
     const int32_t dt = (int32_t)(now - animStart_);
@@ -306,7 +227,11 @@ class Cards {
   static constexpr size_t LINE_BYTES = 96;
   static constexpr int BAND_ROWS = 48;  // 48 x 240 x 2 = 23 KB = ~9 ms at 20 MHz
   static constexpr int FRAME_MS = 40;
-  static constexpr int SLIDE_PX = 20;
+  static constexpr int TRACE_W = 176;
+  static constexpr int TRACE_H = 64;
+  static constexpr int TRACE_POINTS = 49;
+  static_assert(TRACE_W * TRACE_H * 2 <= 24 * 1024, "Trace push exceeds the microphone drawing budget");
+  static_assert(240 * BAND_ROWS * 2 <= 24 * 1024, "Static band exceeds the microphone drawing budget");
 
   LGFX tft_;
   lgfx::LGFX_Sprite canvas_{&tft_};
@@ -318,16 +243,14 @@ class Cards {
   lgfx::rgb888_t bg_;
   char lines_[MAX_LINES][LINE_BYTES];
 
-  Anim anim_ = Anim::None;
+  struct TracePoint { float x; float y; };
+  bool moving_ = false, hasTrace_ = false;
+  TracePoint trace_[TRACE_POINTS] = {}, from_[TRACE_POINTS] = {};
   uint32_t animStart_ = 0, lastFrame_ = 0;
   int pushRow_ = 0, pushEnd_ = 0;
   int rx_ = 0, ry_ = 0, rw_ = 0, rh_ = 0;  // motion region on screen (and size of part_)
-  int bodyTop_ = 0, contentEnd_ = 0, prevDy_ = 0;
   uint8_t peak_ = 0;
   float lvl_ = 0;
-  uint64_t amountVal_ = 0;
-  bool amountSpace_ = false;
-  int amountY_ = 0, amountH_ = 0;
   const lgfx::U8g2font *amountFont_ = &lgfx::fonts::lgfxJapanGothic_40;
 
   const lgfx::swap565_t *bufRow(int row) { return (const lgfx::swap565_t *)canvas_.getBuffer() + (size_t)row * w_; }
@@ -366,13 +289,6 @@ class Cards {
     canvas_.setTextColor(rgb(pal_.fg), bg_);
   }
 
-  // Notebook look for idle: 3-4 thin rules a little lighter than the background, behind the body text.
-  void drawRuledLines(int top, int bottom) {
-    const lgfx::rgb888_t c = rgb(mixRgb(pal_.bg, 0xFFFFFF, 22));
-    int n = 0;
-    for (int y = top + 34; y < bottom && n < 4; y += 38, n++) canvas_.drawFastHLine(MARGIN, y, w_ - 2 * MARGIN, c);
-  }
-
   // Review: "corto" (short press) and "largo" (long press) button glyphs in the bottom strip.
   void drawHintStrip() {
     canvas_.setFont(&lgfx::fonts::lgfxJapanGothic_20);
@@ -393,137 +309,73 @@ class Cards {
     canvas_.setTextDatum(lgfx::top_center);
   }
 
-  // One animation frame; every finite case ends on a clean static frame (anim_ = None).
-  void frame(uint32_t t) {
-    const lgfx::rgb888_t accent = rgb(pal_.accent);
-    switch (anim_) {
-      case Anim::Breath: {
-        restore();
-        const float k = 0.5f - 0.5f * cosf(2.0f * (float)M_PI * (float)(t % 2000) / 2000.0f);
-        const int cx = rw_ / 2, cy = rh_ / 2;
-        const lgfx::rgb888_t ring = rgb(mixRgb(pal_.bg, pal_.accent, 110));
-        part_.fillCircle(cx, cy, 8 + (int)(k * 12.0f + 0.5f), accent);
-        part_.drawCircle(cx, cy, 28, ring);
-        part_.drawCircle(cx, cy, 29, ring);
-        flush();
+  TracePoint tracePoint(float u, float seconds, uint32_t elapsed) const {
+    const float pi = (float)M_PI;
+    const float envelope = sinf(pi * u);
+    TracePoint p = {12.0f + 152.0f * u, 34.0f};
+    switch (state_) {
+      case BoxState::Idle:
+        p.y += envelope * (3.0f + sinf(seconds * 1.7f)) * sinf(u * pi * 2.0f - seconds * 0.7f);
+        break;
+      case BoxState::Listening:
+        p.y += envelope * 20.0f * lvl_ * (sinf(u * 19.0f - seconds * 6.0f)
+                                             + 0.3f * sinf(u * 37.0f + seconds * 4.0f));
+        break;
+      case BoxState::Thinking: {
+        const float a = u * pi * 2.0f;
+        p.x = 88.0f + 62.0f * sinf(a);
+        p.y = 32.0f + 21.0f * sinf(2.0f * a + seconds * 1.6f);
         break;
       }
-      case Anim::Meter: {
-        const float tgt = (float)peak_ / 255.0f;
-        peak_ = 0;
-        lvl_ += (tgt - lvl_) * (tgt > lvl_ ? 0.7f : 0.2f);  // fast attack, slower release
-        restore();
-        constexpr int N = 9, BW = 12, GAP = 8, MINH = 8;
-        const int x0 = (rw_ - (N * BW + (N - 1) * GAP)) / 2;
-        const int maxH = rh_ - 4;
-        for (int i = 0; i < N; i++) {
-          const float d = (float)(i - 4) / 4.0f;
-          const float env = 0.6f + 0.4f * cosf(d * (float)M_PI * 0.5f);
-          const float wob = 0.78f + 0.22f * sinf((float)t * 0.0065f * (1.0f + 0.13f * (float)i) + (float)i * 0.9f);
-          float v = lvl_ * 1.2f * env * wob;
-          if (v > 1.0f) v = 1.0f;
-          const int hgt = MINH + (int)((float)(maxH - MINH) * v);
-          part_.fillRoundRect(x0 + i * (BW + GAP), (rh_ - hgt) / 2, BW, hgt, BW / 2, accent);
-        }
-        flush();
+      case BoxState::Review:
+        p.y = 40.0f + envelope * 2.0f;
+        break;
+      case BoxState::Saving:
+        p.x = 88.0f + (p.x - 88.0f) * (0.45f + 0.15f * sinf(seconds * 3.0f));
+        p.y += envelope * 4.0f * sinf(u * 9.0f - seconds * 5.0f);
+        break;
+      case BoxState::Saved: {
+        const float entry = elapsed >= 650 ? 1.0f : (float)elapsed / 650.0f;
+        p.y = 40.0f + envelope * 2.0f - sinf(pi * entry) * envelope * 8.0f;
         break;
       }
-      case Anim::Pencil: {
-        restore();
-        const uint32_t p = t % 1400;  // 1.2 s of writing, 0.2 s hold with the line complete
-        const int span = rw_ - 22;
-        const int head = p >= 1200 ? span : (int)((uint32_t)span * p / 1200);
-        const int ly = 38;
-        for (int x = 0; x < head; x += 16) {
-          const int dw = (head - x) < 10 ? (head - x) : 10;
-          part_.fillRect(x, ly - 1, dw, 3, accent);
-        }
-        const int wob = (int)(2.0f * sinf((float)t * 0.03f));
-        part_.drawWideLine(head, ly + wob, head + 16, ly - 16 + wob, 3.0f, rgb(pal_.fg));
-        part_.fillCircle(head, ly + wob, 2, accent);
-        flush();
+      case BoxState::Warn:
+        p.x += u > 0.5f ? 5.0f : -5.0f;
         break;
-      }
-      case Anim::Count: {
-        const bool done = t >= 500;
-        const uint64_t v = done ? amountVal_ : (uint64_t)((double)amountVal_ * easeOut((float)t / 500.0f));
-        char s[28];
-        formatAmount(v, s, sizeof(s));
-        restore();
-        part_.setFont(amountFont_);
-        part_.setTextDatum(lgfx::top_center);
-        part_.setTextColor(accent);
-        part_.drawString(s, rw_ / 2, 0);
-        flush();
-        if (done) anim_ = Anim::None;
-        break;
-      }
-      case Anim::Spin: {
-        restore();
-        const int c = rw_ / 2;
-        part_.fillArc(c, c, 20, 26, 0.0f, 360.0f, rgb(mixRgb(pal_.bg, pal_.accent, 60)));
-        const float a = (float)(t % 900) * 360.0f / 900.0f;
-        part_.fillArc(c, c, 20, 26, a, a + 100.0f, accent);
-        flush();
-        break;
-      }
-      case Anim::Check: {
-        const bool done = t >= 350;
-        restore();
-        const float f = done ? 1.0f : (float)t / 350.0f;
-        const int x0 = 14, y0 = 42, x1 = 36, y1 = 64, x2 = 84, y2 = 16;
-        const float cut = 0.31f;  // share of the time spent on the short stroke (proportional to its length)
-        part_.fillCircle(x0, y0, 3, accent);
-        if (f < cut) {
-          const float k = f / cut;
-          const int ex = x0 + (int)((float)(x1 - x0) * k), ey = y0 + (int)((float)(y1 - y0) * k);
-          part_.drawWideLine(x0, y0, ex, ey, 3.0f, accent);
-          part_.fillCircle(ex, ey, 3, accent);
-        } else {
-          part_.drawWideLine(x0, y0, x1, y1, 3.0f, accent);
-          const float k = (f - cut) / (1.0f - cut);
-          const int ex = x1 + (int)((float)(x2 - x1) * k), ey = y1 + (int)((float)(y2 - y1) * k);
-          part_.fillCircle(x1, y1, 3, accent);
-          part_.drawWideLine(x1, y1, ex, ey, 3.0f, accent);
-          part_.fillCircle(ex, ey, 3, accent);
-        }
-        flush();
-        if (done) anim_ = Anim::None;
-        break;
-      }
-      case Anim::Slide: {
-        // Body slides up 20 px over 200 ms; rows come straight from the static canvas (contiguous), no sprite needed.
-        const bool done = t >= 200;
-        const int dy = done ? 0 : (int)((float)SLIDE_PX * (1.0f - easeOut((float)t / 200.0f)) + 0.5f);
-        int end = contentEnd_ < h_ ? contentEnd_ : h_;
-        if (end <= bodyTop_) end = bodyTop_ + 1;
-        int n = end - bodyTop_;
-        if (bodyTop_ + dy + n > h_) n = h_ - bodyTop_ - dy;
-        const int clearTo = (end + prevDy_ < h_) ? end + prevDy_ : h_;
-        if (clearTo > end + dy) tft_.fillRect(0, end + dy, w_, clearTo - (end + dy), bg_);
-        if (n > 0) tft_.pushImage(0, bodyTop_ + dy, w_, n, bufRow(bodyTop_));
-        prevDy_ = dy;
-        if (done) anim_ = Anim::None;
-        break;
-      }
-      case Anim::Shake: {
-        // +-6 px, 3 cycles over 300 ms, decaying; only the rows that hold content are pushed.
-        const bool done = t >= 300;
-        const float k = done ? 1.0f : (float)t / 300.0f;
-        const int dx = done ? 0 : (int)lroundf(6.0f * sinf(2.0f * (float)M_PI * 3.0f * k) * (1.0f - 0.5f * k));
-        const int rows = contentEnd_ < h_ ? contentEnd_ : h_;
-        tft_.setClipRect(0, 0, w_, rows);
-        if (dx > 0) tft_.fillRect(0, 0, dx, rows, bg_);
-        else if (dx < 0) tft_.fillRect(w_ + dx, 0, -dx, rows, bg_);
-        canvas_.pushSprite(&tft_, dx, 0);
-        tft_.clearClipRect();
-        if (done) anim_ = Anim::None;
-        break;
-      }
-      default:
-        anim_ = Anim::None;
+      case BoxState::Error:
+        p.y += envelope * 6.0f * sinf(u * 11.0f);
         break;
     }
+    return p;
+  }
+
+  void frame(uint32_t t) {
+    if (state_ == BoxState::Listening) {
+      const float target = (float)peak_ / 255.0f;
+      peak_ = 0;
+      lvl_ += (target - lvl_) * (target > lvl_ ? 0.7f : 0.2f);
+    }
+    const float blend = easeOut((float)t / 450.0f);
+    const float seconds = (float)t / 1000.0f;
+    for (int i = 0; i < TRACE_POINTS; i++) {
+      const TracePoint target = tracePoint((float)i / (TRACE_POINTS - 1), seconds, t);
+      if (!hasTrace_) from_[i] = target;
+      trace_[i] = {from_[i].x + (target.x - from_[i].x) * blend,
+                   from_[i].y + (target.y - from_[i].y) * blend};
+    }
+    hasTrace_ = true;
+    restore();
+    for (int layer = 0; layer < 2; layer++) {
+      const auto color = rgb(layer == 0 ? mixRgb(pal_.bg, pal_.accent, 65) : pal_.accent);
+      const float radius = layer == 0 ? 2.5f : 1.25f;
+      for (int i = 1; i < TRACE_POINTS; i++) {
+        if (state_ == BoxState::Warn && i == TRACE_POINTS / 2 + 1) continue;
+        part_.drawWideLine(trace_[i - 1].x, trace_[i - 1].y, trace_[i].x, trace_[i].y, radius, color);
+      }
+    }
+    flush();
+    if (t >= 650 && (state_ == BoxState::Review || state_ == BoxState::Saved
+                    || state_ == BoxState::Warn || state_ == BoxState::Error)) moving_ = false;
   }
 
   // "$ 12.000" style amount: '$' followed by digits, dots, commas and at most one inner space.
@@ -551,42 +403,6 @@ class Cards {
     while (o > 1 && (out[o - 1] == '.' || out[o - 1] == ',' || out[o - 1] == ' ')) o--;
     out[o] = 0;
     return digit;
-  }
-
-  // Reads the integer value of an extracted amount; false when it is not plain Colombian grouping (then drawn static).
-  bool parseAmount(const char *a) {
-    amountSpace_ = a[1] == ' ';
-    uint64_t v = 0;
-    int digits = 0;
-    for (const char *p = a + 1; *p; p++) {
-      if (*p == ',') return false;
-      if (*p >= '0' && *p <= '9') {
-        v = v * 10 + (uint64_t)(*p - '0');
-        if (++digits > 12) return false;
-      }
-    }
-    char chk[28];
-    amountVal_ = v;
-    formatAmount(v, chk, sizeof(chk));
-    return strcmp(chk, a) == 0;
-  }
-
-  // "$ 12.000": thousands dots, with the same "$" or "$ " prefix as the source text.
-  void formatAmount(uint64_t v, char *out, size_t outSize) const {
-    char digits[24];
-    int n = 0;
-    do {
-      digits[n++] = (char)('0' + (int)(v % 10));
-      v /= 10;
-    } while (v > 0 && n < 23);
-    size_t o = 0;
-    out[o++] = '$';
-    if (amountSpace_) out[o++] = ' ';
-    for (int i = n - 1; i >= 0 && o + 2 < outSize; i--) {
-      out[o++] = digits[i];
-      if (i > 0 && i % 3 == 0) out[o++] = '.';
-    }
-    out[o] = 0;
   }
 
   // Greedy word wrap with the current font. Returns the number of lines (words longer than a line are cut by code point).
@@ -664,6 +480,5 @@ class Cards {
       canvas_.drawString(lines_[i], w_ / 2, y);
       y += lh;
     }
-    contentEnd_ = y + 4 < h_ ? y + 4 : h_;
   }
 };
