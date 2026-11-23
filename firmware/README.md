@@ -52,9 +52,9 @@ Tamaños con ese FQBN (partición de app de 3 145 728 bytes, RAM estática de 32
 | t2_screen | 340 727 B (10 %) | 23 780 B (7 %) |
 | t3_button | 302 600 B (9 %) | 22 824 B (6 %) |
 | t4_mic | 331 332 B (10 %) | 29 328 B (8 %) |
-| lend4iu-box (Trazo vivo) | 2 178 599 B (69 %) | 38 036 B (11 %) |
+| lend4iu-box (Colibrí, `0.2-colibri`) | 2 454 743 B (78 %) | 39 060 B (11 %) |
 
-El tamaño del firmware lo dominan las fuentes `lgfxJapanGothic` (5 tamaños); el sprite de 150 KB va en PSRAM, no en RAM estática.
+El tamaño del firmware lo dominan las fuentes `lgfxJapanGothic` (7 tamaños, 12 a 40); el sprite de 150 KB va en PSRAM, no en RAM estática.
 
 ## Flashear (lo hace el humano, uno por vez)
 
@@ -67,56 +67,78 @@ El tamaño del firmware lo dominan las fuentes `lgfxJapanGothic` (5 tamaños); e
 
 ## Estados y contraste
 
-La pantalla mantiene un fondo oscuro y texto claro; el trazo cobre comparte identidad con la web.
-Verde suave identifica el guardado; ámbar y coral acompañan avisos y errores. El título sigue nombrando
-el estado, de modo que el significado no depende del color. Texto, nombres y montos permanecen quietos.
+La pantalla mantiene un fondo oscuro y texto claro; el colibrí cobre comparte identidad con la web.
+Verde suave identifica el guardado y coral el error. El título sigue nombrando el estado, de modo que el
+significado no depende del color. Texto, nombres y montos permanecen quietos; solo se mueve el pájaro.
 
-| Estado | Fondo | Texto | Contraste texto | Acento | Contraste acento |
+| Estado | Fondo | Texto | Contraste texto | Acento (título y monto) | Contraste acento |
 |---|---|---|---|---|---|
-| idle, listening, thinking, review, saving | `#1E2430` | `#F2F4F8` | 14,12:1 | `#E7B7A3` | 8,67:1 |
-| saved | `#1E2430` | `#F2F4F8` | 14,12:1 | `#ACD5C1` | 9,66:1 |
-| warn | `#1E2430` | `#F2F4F8` | 14,12:1 | `#F5C39E` | 9,76:1 |
+| idle, listening, thinking, review, saving, warn | `#1E2430` | `#F2F4F8` | 14,12:1 | `#F1BC9F` | 9,21:1 |
+| saved | `#1E2430` | `#F2F4F8` | 14,12:1 | `#ADD6C5` | 9,78:1 |
 | error | `#1E2430` | `#F2F4F8` | 14,12:1 | `#FFC0B7` | 9,98:1 |
 
-Cálculo: luminancia relativa sRGB WCAG, `(L1 + 0,05) / (L2 + 0,05)`. Las razones corresponden al texto
-principal y al núcleo del trazo, no a su halo decorativo. LovyanGFX convierte RGB888 al panel; esta paleta
-nueva todavía requiere inspección física de color y contraste.
+Dentro del recuadro del monto (`#282D37`) el acento cobre queda en 8,18:1 y el verde en 8,68:1.
+Cálculo: luminancia relativa sRGB WCAG, `(L1 + 0,05) / (L2 + 0,05)`. Inspeccionado en el panel real el 2026-11-23.
 
-Tarjeta: título ≤ 18 caracteres (fuente 28, baja a 24 o 20 si no cabe), cuerpo ≤ 60 caracteres con salto
-por palabra (fuente 32, baja a 28, 24 o 20). En `review`, el primer monto del cuerpo se dibuja completo en
-fuente 40 o 32 desde el primer cuadro: no hay contador ni valores intermedios. La franja inferior conserva
-las indicaciones de apretón corto y largo. El texto ocupa un área separada de la animación.
+Tarjeta (240×320 vertical, márgenes de 16 px):
 
-### Trazo vivo
+| Zona | Contenido | Fuente |
+|---|---|---|
+| Cabecera (y 13) | `lend4iu` a la izquierda, `USB` a la derecha, línea gris en y 40 | 16 |
+| Título (y 52) | Color de acento | 24, baja a 20 o 16 si no cabe |
+| Monto (y 90, solo review y saved) | Recuadro de 56 px de alto, monto centrado | 40, baja a 32, 28, 24 o 20 |
+| Nota | Cuerpo con salto por palabra; centrado bajo el recuadro | 16 |
+| Colibrí | Sprite de 200×124 bajo la nota, escalado para no invadir la franja | — |
+| Franja inferior (línea en y 280) | Instrucción de apretón | 16; dos mitades en una fila si caben, si no apiladas |
 
-Un mismo trazo de 49 puntos conserva la última forma dibujada y se transforma en la siguiente durante
-450 ms con freno suave. El fondo queda estable, sin cambios de pantalla a azul, índigo o verde completo.
+La franja inferior subió de 12 a 16 px el 2026-11-23 porque el operador no alcanzaba a leer «Pulsa para
+hablar» a más de 60 cm. En `review`, «Corto: guardar» y «Largo: cancelar» no caben juntos a 16 px y se apilan.
 
-| Estado | Qué se ve |
+Textos que reescribe el firmware (la web manda las claves de `src/i18n`, la caja las vuelve más amables):
+
+| La web envía | La caja muestra |
 |---|---|
-| idle | Una línea cobre con respiración suave |
-| listening | La línea ondula según el nivel real del micrófono; en silencio se aplana. Conserva escala logarítmica, ataque rápido y caída lenta |
-| thinking | El trazo se recoge en un lazo que se mueve mientras llega el borrador |
-| review | Se extiende como subrayado y queda quieto; el monto permanece completo y estático |
-| saving | Se recoge y pulsa suavemente mientras la web confirma el registro |
-| saved | Un pequeño gesto de asentamiento termina en un subrayado verde suave |
-| warn | El trazo se abre en dos segmentos de color ámbar y queda quieto |
-| error | Una ondulación coral fija acompaña el título de error; el texto no tiembla |
+| idle «Lista» / «Ready» | «Aquí estoy» + «Tu libreta está lista.»; el cuerpo pasa a la franja |
+| listening «Escuchando» / «Listening» | «Te escucho» + «Cuéntame el movimiento.» |
+| thinking «Pensando…» sin cuerpo | «Un momento…» + «Preparo el borrador.» |
+| saved «Saldo $ n» / «Owes $ n» | «Anotado» / «Recorded», saldo en el recuadro |
+| «Aprieta para hablar» / «Aprieta al terminar» | «Pulsa para hablar» / «Pulsa al terminar» |
+| «Corto: sí. Largo: no.» | «Corto: guardar» / «Largo: cancelar» |
 
-`review`, `saved`, `warn` y `error` detienen los redibujos al completar 650 ms; los demás continúan hasta
-el próximo `show`. No se agregan bitmaps ni `delay()` al dibujo; el botón y la confirmación siguen siendo
-responsabilidad del mismo flujo de la web. Los pitidos existentes se conservan.
+En `review`, el monto se retira del resumen para mostrarlo una sola vez en el recuadro; debajo quedan el tipo
+de movimiento y el cliente. Cualquier otro título o cuerpo se dibuja tal cual llega.
 
-El cuadro estático usa PSRAM. El trazo usa un único sprite de 176×64×16 bit (22 528 bytes), con dos capas
-procedurales y un máximo de un cuadro cada 40 ms. Mientras `listening` está activo, el cuadro estático
-sigue saliendo en bandas de 48 filas (23 040 bytes en el panel de 240 px), una por vuelta del bucle.
-`tick()` transmite como máximo una banda o un sprite por llamada. Dos `static_assert` impiden superar
-24 KiB por transferencia con estas dimensiones.
+### Colibrí (`lend4iu-box/0.2-colibri`)
 
-La transferencia conserva el presupuesto de bytes anterior, pero el costo de generar las curvas es nuevo.
-**Pendiente en placa:** medir tiempo de dibujo, comprobar fluidez y ejecutar una captura de audio con
-secuencias completas mientras se anima. La evidencia del medidor anterior en `BUILD_LOG.md`, fila 9,
-no verifica el rendimiento del trazo nuevo.
+Un colibrí cobre dibujado en código (`ink_bird.h`): seis caminos de curvas cuadráticas (cola, cuerpo, garganta,
+dos alas, pluma) que se rellenan por barrido par-impar en un sprite de 200×124×16 bit (49 600 bytes, RAM interna
+y PSRAM si no hay). Sin bitmaps. Cada estado define una pose (posición, inclinación, ángulo y pliegue de ala,
+escala); al cambiar de estado la pose anterior se mezcla con la nueva durante 220 ms con freno suave.
+
+| Estado | Qué hace el colibrí |
+|---|---|
+| idle | Posado, respira |
+| listening | Se inclina hacia adelante y aletea; el aleteo crece con el nivel real del micrófono (escala log, ataque rápido, caída lenta) |
+| thinking | Vuela de lado a lado |
+| review | Pequeño, ala recogida, respira junto al monto |
+| saving | Ala baja, respira |
+| saved | Un salto con alas abiertas y garganta verde; luego se asienta |
+| warn | Cabecea cada 3 s |
+| error | Ala caída, quieto salvo la respiración |
+
+Presupuesto del micrófono (anillo DMA de 90 ms): `tick()` hace **una sola cosa por vuelta del bucle**:
+o una banda del cuadro estático (48 filas, 23 040 B), o un recorte del pájaro (≤ 24 KiB, solo el rectángulo
+que cambió unido al anterior), o rasterizar el siguiente cuadro en RAM. Rasterizar y enviar por SPI nunca
+caen en la misma vuelta. Un cuadro como máximo cada 40 ms. Dos `static_assert` atan la banda y la fila del
+pájaro a 24 KiB. Los pitidos llaman a `tick()` entre escrituras para que el pájaro no se congele mientras suenan
+(nunca suenan mientras graba).
+
+Comprobación en placa (2026-11-23, `BUILD_LOG.md` fila 12): 8 s de escucha animando = 77 trozos, `seq` 0–76
+sin huecos, `protocol_check` PASS, en dos binarios seguidos. 77 = 80 − 3 del arranque (100 ms descartados
+del INMP441 más el tono de inicio), igual que con el diseño anterior; no se pierden muestras.
+
+La comprobación humana sigue siendo un único toque corto sobre el borrador vigente; la confianza del modelo no
+la sustituye. La ruta idempotente de confirmación y la separación entre demo y libreta privada siguen en la web.
 
 Tildes: fuente `lgfxJapanGothic` de LovyanGFX (IPAGothic en formato u8g2). Su mapa de caracteres
 (`Fonts/IPA/ja.map` de la librería) arranca con el rango 32–255, o sea todo Latin-1: á é í ó ú ñ ü ¿ ¡ incluidos.
@@ -126,7 +148,7 @@ Verificado en la pantalla real (2026-11-22): tildes, ñ y ¿ salen bien. Si alg�
 
 | Regla | Qué hace el firmware |
 |---|---|
-| Al arrancar | `{"t":"hello","fw":"lend4iu-box/0.1"}`; se repite cada 3 s hasta recibir la primera línea de la web (la web puede abrir el puerto después del arranque) y al detectar que el host abre el puerto |
+| Al arrancar | `{"t":"hello","fw":"lend4iu-box/0.2-colibri"}` (`0.1` antes de Colibrí; la web no compara la versión); se repite cada 3 s hasta recibir la primera línea de la web (la web puede abrir el puerto después del arranque) y al detectar que el host abre el puerto |
 | `listen` | Enciende el I2S del micrófono, descarta 100 ms de arranque del INMP441 y empieza a enviar. `listen` repetido se ignora. El LED GPIO 8 queda encendido mientras graba |
 | `audio` | `{"t":"audio","seq":n,"pcm":"<base64 s16le>"}`, 100 ms = 3200 bytes por trozo, 16 kHz mono; `seq` empieza en 0 y sube de 1 en 1 (lo que exige `AudioAssembler.push`) |
 | `stop` | Envía el trozo parcial pendiente y luego `audio_end`. `stop` sin grabación se ignora (no emite nada) |
@@ -142,9 +164,10 @@ Sin Wi-Fi: el sketch no incluye ninguna cabecera de red.
 
 Verificar un log capturado: `node firmware/tools/protocol_check.mjs captura.log` (`--allow-noise` ignora líneas que no empiecen con `{`).
 
-## Estado en la placa real (2026-11-22)
+## Estado en la placa real (2026-11-23)
 
-El hardware y el firmware anterior fueron flasheados y confirmados con el operador: ver `BUILD_LOG.md`
-(filas 1–9) y `PINOUT.md` («Pantalla real»). La pantalla es 240×320 vertical (modo ILI9342, rot 1,
-invertida, SPI 20 MHz). El flujo completo con la web está documentado en la fila 8. El rediseño «Trazo vivo»
-requiere un nuevo flasheo y verificación física; la fila 10 separa esa comprobación pendiente de la evidencia previa.
+El hardware fue armado y confirmado con el operador: ver `BUILD_LOG.md` (filas 1–9) y `PINOUT.md`
+(«Pantalla real»). La pantalla es 240×320 vertical (modo ILI9342, rot 1, invertida, SPI 20 MHz). El flujo
+completo con la web está documentado en la fila 8. Colibrí (`0.2-colibri`) está flasheado en COM3 y aprobado
+por el operador en video: los ocho estados, la franja de 16 px y 8 s de escucha sin huecos (fila 12).
+Las filas 10 y 11 («Trazo vivo») quedan como historia: Colibrí las reemplaza.
