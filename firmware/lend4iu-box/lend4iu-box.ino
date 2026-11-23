@@ -143,6 +143,8 @@ static void serviceMic() {
   if (!listening) return;
   static int32_t raw[READ_FRAMES];
   const size_t got = mic.readBytes((char *)raw, sizeof(raw)) / sizeof(int32_t);
+  uint64_t energy = 0;  // sum of squares of the samples kept from this block, for the on-screen voice meter
+  uint32_t kept = 0;
   for (size_t i = 0; i < got; i++) {
     if (warmupLeft > 0) {
       warmupLeft--;
@@ -152,6 +154,8 @@ static void serviceMic() {
     if (s > 32767) s = 32767;
     if (s < -32768) s = -32768;
     chunk[chunkFill++] = (int16_t)s;
+    energy += (uint64_t)((int64_t)s * s);
+    kept++;
     if (chunkFill == CHUNK_SAMPLES) {
       emitChunk();
       if (nextSeq >= MAX_CHUNKS) {
@@ -160,6 +164,7 @@ static void serviceMic() {
       }
     }
   }
+  if (kept > 0) cards.setLevel((uint16_t)sqrtf((float)(energy / kept)));
 }
 
 // ---- speaker -------------------------------------------------------------------------------------
