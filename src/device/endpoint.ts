@@ -8,17 +8,21 @@ export const NO_SPEECH_MS = 4_000;
 export const TRAILING_SILENCE_MS = 1_500;
 /**
  * Absolute RMS floor for speech (int16 scale); a noisier room raises it through the learned floor.
- * Measured on the real box (INMP441 >> 14), 2026-11-23: silence 200-430, speech peaks 2400-4200 with
- * 200-600 between syllables, and the first ~1 s after the mic opens 500-2450 (start beep and its echo).
+ * Measured on the real box after the mic firmware change (ddcef7d: >> 12, 200 Hz high-pass, soft limiter, no
+ * display pushes while listening), 2026-11-23: silence 51-80 in the first second and 74-495 after; soft voice
+ * peaks 1358-1726 at 10 cm and 1717-2093 at 30 cm with 55-600 between syllables; loud voice 2481, no clipping.
  */
-export const MIN_SPEECH_RMS = 1_000;
+export const MIN_SPEECH_RMS = 700;
 /**
- * One chunk this loud is speech on its own: soft or distant speech peaks at ~2000-2200, while the box's periodic
- * noise (likely its display animation) stays at 850-1450. Once speech is heard, any chunk above MIN_SPEECH_RMS
- * keeps the turn open, so a soft speaker is never cut mid-phrase.
+ * One chunk this loud is speech on its own: the softest real peak measured is 1358 (10 cm), while silence stays
+ * under 500 now that the display no longer draws during a capture. Once speech is heard, any chunk above the
+ * speech floor keeps the turn open, so a soft speaker is never cut mid-phrase.
  */
-export const PEAK_SPEECH_RMS = 1_800;
-const NOISE_FACTOR = 2.5;
+export const PEAK_SPEECH_RMS = 1_200;
+/** Speech floor = learned noise x this; 2.0 keeps the floor under the softest peaks even when the room reads ~495. */
+const NOISE_FACTOR = 2.0;
+/** A single-chunk peak must also clear the speech floor by this much. */
+const PEAK_FACTOR = 1.6;
 /** The first second is never speech (start beep and echo); it only teaches the noise floor ... */
 export const IGNORE_START_MS = 1_000;
 /** ... capped, so a user who speaks at once is still heard. */
@@ -98,7 +102,7 @@ export function createEndpointer(opts: { noSpeechMs?: number; trailingSilenceMs?
       }
       const keep = Math.max(MIN_SPEECH_RMS, (floor ?? 0) * NOISE_FACTOR);
       const loud = rms > keep;
-      const peak = rms >= Math.max(PEAK_SPEECH_RMS, keep * 1.8);
+      const peak = rms >= Math.max(PEAK_SPEECH_RMS, keep * PEAK_FACTOR);
       if (!loud) floor = floor === null ? rms : floor * 0.9 + Math.min(rms, MIN_SPEECH_RMS) * 0.1;
       recent.push(loud);
       if (recent.length > ONSET_WINDOW) recent.shift();

@@ -1,5 +1,5 @@
-// endpoint.spec.ts: web-side end-of-speech on synthetic 16 kHz PCM, including two RMS traces measured on the
-// real box (2026-11-23): a silent turn must stop as no-speech at 4 s, a spoken one must be heard.
+// endpoint.spec.ts: web-side end-of-speech on synthetic 16 kHz PCM, with RMS traces from the real box (2026-11-23):
+// silent turns stop as no-speech at 4 s, soft and normal speech is heard and never cut mid-phrase.
 
 import { describe, expect, it } from 'vitest';
 import { createEndpointer, rmsOf } from '../../src/device/endpoint.js';
@@ -29,22 +29,43 @@ function feed(e: ReturnType<typeof createEndpointer>, chunks: Uint8Array[]): { a
 const repeat = (n: number, c: Uint8Array) => Array.from({ length: n }, () => c);
 const trace = (values: number[]) => values.map((v) => chunk(v));
 
-/** Real box, user silent (it used to be taken as speech and sent to transcribe). */
-const SILENT_TURN = [1760, 561, 881, 1431, 1440, 2450, 1045, 1843, 297, 2031, 335, 335, 432, 891, 1279, 859, 356, 326, 355, 197, 345, 298, 257, 360, 288, 203, 335, 311, 216, 363, 305];
 /** Real box, user said «Fíele 12.000 a Rosa» and pressed to stop. */
 const SPOKEN_TURN = [5333, 4297, 292, 235, 215, 669, 1073, 3768, 3756, 553, 2895, 639, 298, 2856, 3133, 480, 440, 4182, 474, 448, 4223, 1471, 3489, 3485, 259, 227, 880, 2497, 3500, 1199, 3442, 3961, 3511, 3636, 431, 2407, 219, 324];
 
-/** Real box, day 2: silent, with the box's periodic 850-1450 noise. */
-const SILENT_TURN_NOISY = [1951, 624, 891, 916, 331, 889, 897, 289, 311, 907, 370, 844, 312, 843, 349, 906, 399, 295, 352, 863, 879, 1216, 216, 425, 377, 825, 1457, 895, 255, 359, 1195, 406, 303, 841, 249, 894];
+/**
+ * Quiet-display firmware (ddcef7d: >> 12, 200 Hz high-pass, no display pushes while listening), 2026-11-23.
+ * Built inside the measured per-chunk ranges (raw arrays were not kept): silence 51-80 for the first second,
+ * then 74-495; soft voice peaks 1726/1464/1358 at 10 cm with 55-70 between, 2093/1907/1717 at 30 cm with 140-600.
+ */
+const QUIET_SILENT = [80, 62, 55, 71, 51, 66, 74, 58, 60, 70, 120, 210, 95, 330, 180, 495, 140, 260, 74, 310, 220, 150, 400, 190, 88, 275, 130, 350, 210, 160, 240, 98, 180, 300, 140, 260, 110, 200, 170, 90];
+const SOFT_10CM = [70, 62, 55, 66, 58, 60, 70, 55, 64, 61, 820, 1726, 1100, 65, 70, 940, 1464, 760, 62, 1358, 1010, 58, 55, 880, 1200, 66];
+const SOFT_30CM = [80, 70, 75, 66, 72, 78, 70, 68, 74, 71, 760, 2093, 1300, 420, 600, 1907, 980, 140, 520, 1717, 1150, 380, 610, 1250, 300];
 /** Real box, day 2: «12.000» said softly; it used to be cut at 4 s as no-speech while the user was still talking. */
 const SOFT_TURN = [2218, 2298, 1487, 1248, 388, 1225, 375, 952, 779, 892, 1350, 957, 2049, 531, 538, 653, 1263, 648, 975, 548, 385, 1451, 874, 549, 551, 424, 1217, 348, 322, 316, 418, 507, 935, 392, 267, 2200];
 /** Real box, day 2: «Rosa abonó 9000», stopped by hand. */
 const PAYMENT_TURN = [1863, 1051, 2872, 1950, 1198, 3580, 2242, 2296, 1069, 1759, 1209, 482, 883, 732, 634, 2509, 610, 2424, 480, 353, 2480, 1750, 522, 538, 583, 998, 2089, 2608, 1198, 2475, 1195, 324, 351, 860, 292, 1857, 901, 309, 313, 675, 368, 1204, 457, 390, 596, 549, 5226, 849, 3527];
 
 describe('endpointer', () => {
-  it('real silent turn with the box display noise: no speech at 4 s', () => {
+  it('quiet-firmware silent turn (room up to ~495): no speech at 4 s, never transcribed', () => {
     const e = createEndpointer();
-    expect(feed(e, [...trace(SILENT_TURN_NOISY), ...repeat(20, chunk(300))])).toEqual({ at: 4000, decision: 'no_speech' });
+    expect(feed(e, [...trace(QUIET_SILENT), ...repeat(20, chunk(300))])).toEqual({ at: 4000, decision: 'no_speech' });
+    expect(e.heardSpeech).toBe(false);
+  });
+
+  it('soft voice at 10 cm (peaks 1358-1726) is heard, then 1.5 s of quiet ends the turn', () => {
+    const e = createEndpointer();
+    expect(feed(e, trace(SOFT_10CM))).toBeNull();
+    expect(e.heardSpeech).toBe(true);
+    // The trace ends with 100 ms of quiet, so 1.4 s more completes the 1.5 s.
+    expect(feed(e, repeat(20, chunk(65)))).toEqual({ at: 1400, decision: 'end_of_speech' });
+  });
+
+  it('soft voice at 30 cm with room noise up to 600 between words is heard and not cut mid-phrase', () => {
+    const e = createEndpointer();
+    expect(feed(e, trace(SOFT_30CM))).toBeNull();
+    expect(e.heardSpeech).toBe(true);
+    // The trace ends with 100 ms of quiet, so 1.4 s more completes the 1.5 s.
+    expect(feed(e, repeat(20, chunk(400)))).toEqual({ at: 1400, decision: 'end_of_speech' });
   });
 
   it('real soft speech is heard and never cut mid-phrase', () => {
@@ -64,12 +85,6 @@ describe('endpointer', () => {
     expect(rmsOf(chunk(3000))).toBeLessThan(3050);
     expect(rmsOf(chunk(0, 2000))).toBe(0);
     expect(rmsOf(new Uint8Array(0))).toBe(0);
-  });
-
-  it('real silent turn (start beep and echo, then room noise): no speech at 4 s, never transcribed', () => {
-    const e = createEndpointer();
-    expect(feed(e, [...trace(SILENT_TURN), ...repeat(20, chunk(300))])).toEqual({ at: 4000, decision: 'no_speech' });
-    expect(e.heardSpeech).toBe(false);
   });
 
   it('real spoken turn: speech is heard, and 1.5 s of room noise after it ends the turn', () => {
@@ -108,10 +123,10 @@ describe('endpointer', () => {
     expect(feed(e, [...repeat(15, chunk(300)), chunk(4000), ...repeat(30, chunk(300))])).toEqual({ at: 3100, decision: 'end_of_speech' });
   });
 
-  it('box noise alone (~900 every other chunk, a 1450 spike now and then, as measured) does not open the turn', () => {
+  it('room noise that wanders up to ~500 (quiet firmware) never opens the turn', () => {
     const e = createEndpointer();
-    const noise = Array.from({ length: 40 }, (_, i) => chunk(i % 5 === 0 ? 1450 : i % 2 === 0 ? 900 : 300));
-    expect(feed(e, [...repeat(10, chunk(300)), ...noise])).toEqual({ at: 4000, decision: 'no_speech' });
+    const noise = Array.from({ length: 40 }, (_, i) => chunk(i % 5 === 0 ? 495 : i % 2 === 0 ? 300 : 120));
+    expect(feed(e, [...repeat(10, chunk(70)), ...noise])).toEqual({ at: 4000, decision: 'no_speech' });
   });
 
   it('steady shop noise is learned and not taken as speech', () => {
