@@ -14,7 +14,7 @@ static const unsigned long BOX_BAUD = 921600;
 #define LEND4IU_BEEP 1  // 1 = short beep on button press through the MAX98357A
 #endif
 
-static const char FW_NAME[] = "lend4iu-box/0.1";
+static const char FW_NAME[] = "lend4iu-box/0.2-colibri";
 
 // Pins (firmware/PINOUT.md)
 constexpr uint8_t PIN_BTN = 7;
@@ -208,10 +208,14 @@ static void playTones(const Tone *tones, size_t count) {
         buf[f * 2 + 1] = v;
       }
       spk.write((const uint8_t *)buf, f * 2 * sizeof(int16_t));
+      cards.tick(millis());
     }
   }
   memset(buf, 0, sizeof(buf));
-  for (int i = 0; i < 6; i++) spk.write((const uint8_t *)buf, sizeof(buf));
+  for (int i = 0; i < 6; i++) {
+    spk.write((const uint8_t *)buf, sizeof(buf));
+    cards.tick(millis());
+  }
   spk.end();
   speakerPinsLow();
 }
@@ -320,7 +324,7 @@ void setup() {
   digitalWrite(PIN_LED, LOW);
   Serial.setTxBufferSize(8192);
   Serial.begin(BOX_BAUD);
-  if (cards.begin()) cards.show(BoxState::Idle, "lend4iu", "Conecta la caja desde la web");
+  if (cards.begin()) cards.show(BoxState::Idle, "Aquí estoy", "Conecta la caja desde la web");
   sendHello();
 }
 
