@@ -10,7 +10,8 @@ test('A7 English UI and English phrases reach $ 7.000', async ({ page }) => {
   await page.getByTestId('capture-input').fill('Lend twelve thousand to Rosa');
   await expect(page.getByTestId('propose-btn')).toHaveText('Propose');
   await page.getByTestId('capture-input').fill('');
-  await expect(page.getByTestId('manual-btn')).toHaveText('Manual entry');
+  await expect(page.getByTestId('manual-btn')).toHaveAccessibleName('Manual entry');
+  await expect(page.getByTestId('manual-btn')).toHaveText('By hand');
   await expect(page.getByLabel('Type what happened…')).toBeVisible();
   await propose(page, 'Lend twelve thousand to Rosa');
   await expect(page.getByTestId('draft-kind-charge')).toBeChecked();

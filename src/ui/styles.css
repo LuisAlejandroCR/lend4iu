@@ -69,6 +69,7 @@ button.secondary { background:transparent; }
 .composer input { flex:1 1 auto; min-width:0; min-height:3rem; padding:.5rem .25rem; font-size:1.0625rem; background:transparent; border:0; border-radius:0; box-shadow:none; outline:none; }
 .composer-icon { display:inline-flex; align-items:center; justify-content:center; flex:0 0 3rem; width:3rem; height:3rem; min-height:3rem; padding:0; color:var(--text); background:transparent; border:0; border-radius:50%; }
 .composer-icon svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.composer-manual { flex:0 0 auto; width:auto; gap:.2rem; padding:0 .8rem 0 .55rem; border:1.5px solid var(--control-border); border-radius:1.5rem; font-weight:600; font-size:.95rem; white-space:nowrap; }
 .composer-icon:focus-visible { outline:3px solid var(--primary); outline-offset:2px; }
 .composer-send,.voice-talk { color:var(--on-primary); background:var(--primary); }
 .voice-talk { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }

@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import type { AudioClip, PhraseExtractor } from '../ai/types.js';
 import { createBoxController, type BoxContext, type BoxTextKey, type ControllerEvent, type DraftIssue, type Effect } from '../device/controller.js';
-import { createEndpointer } from '../device/endpoint.js';
+import { createEndpointer, NO_SPEECH_MS } from '../device/endpoint.js';
 import type { BookId } from '../storage/types.js';
 import type { Lang, MessageKey, T } from '../i18n/index.js';
 import type { VoiceReview } from '../voice/types.js';
@@ -69,6 +69,8 @@ function draftIdOf(review: VoiceReview): string | null {
 const BODY_MAX = 60;
 /** Terminal cards (saved, cancelled, errors, warnings) return to the idle card after this long unless something else happens first. */
 export const RESULT_HOLD_MS = 4_000;
+/** With nobody speaking, the mic is still kept open at least this long, even if the spoken cue used up most of NO_SPEECH_MS. */
+export const MIN_OPEN_MIC_MS = 2_000;
 /** Upper bound on how long the box waits for the spoken "listening" line before it starts recording. */
 export const LISTEN_CUE_MAX_MS = 3_000;
 
@@ -98,6 +100,8 @@ export function useBox(args: Args): void {
   const endpointer = useRef(createEndpointer());
   /** The web stopped the box because nobody spoke: the clip that follows is not sent to transcribe. */
   const silentStop = useRef(false);
+  /** When the user pressed to talk: the no-speech limit counts from the press, not from when the mic opened. */
+  const pressedAt = useRef(0);
 
   function clearResultTimer(): void {
     if (resultTimer.current) clearTimeout(resultTimer.current);
@@ -116,6 +120,7 @@ export function useBox(args: Args): void {
     const a = latest.current;
     endpointer.current.reset();
     silentStop.current = false;
+    pressedAt.current = Date.now();
     if (!a.narrationOn) {
       a.box.listen();
       return;
@@ -301,8 +306,11 @@ export function useBox(args: Args): void {
       box.on('audioChunk', ({ seq, pcm }) => {
         if (controller.current.phase !== 'listening') return;
         if (seq === 0) endpointer.current.reset();
-        const decision = endpointer.current.push(pcm);
+        const ep = endpointer.current;
+        let decision = ep.push(pcm);
+        if (decision === null && !ep.heardSpeech && ep.elapsedMs >= MIN_OPEN_MIC_MS && Date.now() - pressedAt.current >= NO_SPEECH_MS) decision = 'no_speech';
         if (decision === null) return;
+        if (import.meta.env.DEV) console.debug('[lend4iu] box stop', decision, `audio ${ep.elapsedMs} ms`, `since press ${Date.now() - pressedAt.current} ms`);
         // Same as a short press: the box stops and sends what it has.
         silentStop.current = decision === 'no_speech';
         dispatch({ t: 'button', press: 'short' });

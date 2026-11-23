@@ -27,6 +27,8 @@ export interface Endpointer {
   push(pcm: Uint8Array): EndpointDecision | null;
   reset(): void;
   readonly heardSpeech: boolean;
+  /** Audio received since the last reset, in ms. */
+  readonly elapsedMs: number;
 }
 
 /** Root mean square of little-endian int16 samples around their mean (the mic's DC offset is not sound); 0 if empty. */
@@ -58,6 +60,9 @@ export function createEndpointer(opts: { noSpeechMs?: number; trailingSilenceMs?
   return {
     get heardSpeech() {
       return heard;
+    },
+    get elapsedMs() {
+      return elapsedMs;
     },
     reset() {
       elapsedMs = 0;

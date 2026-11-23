@@ -148,7 +148,8 @@ describe('box narration', () => {
     const { box, lines, cancel } = await mount();
     const toggle = screen.getByTestId('box-narration');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(toggle.getAttribute('aria-label')).toBe('Voz de la caja: silenciada');
+    expect(toggle.textContent).toBe('Leer en voz alta: no');
+    expect(screen.getByTestId('box-voice-hint').textContent).toBe('El computador dice en voz alta cada paso de la caja.');
     await act(async () => box.emit('button', { press: 'short' }));
     expect(lines).toEqual([]);
     fireEvent.click(toggle);

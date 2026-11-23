@@ -361,9 +361,9 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           customers={() => ledger.customers.map((c) => c.alias)}
           onSubmit={() => void propose()}
           leading={
-            <button type="button" class="composer-icon" data-testid="manual-btn" aria-label={t('manual')} title={t('manual')} onClick={manualClick}>
-              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
-              <span class="sr-only">{t('manual')}</span>
+            <button type="button" class="composer-icon composer-manual" data-testid="manual-btn" aria-label={t('manual')} title={t('manual')} onClick={manualClick}>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+              <span class="composer-label" aria-hidden="true">{t('manualShort')}</span>
             </button>
           }
           field={

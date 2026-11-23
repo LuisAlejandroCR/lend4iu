@@ -42,14 +42,15 @@ export function BoxPanel({ box, t, narration, onNarration }: Props) {
       )}
       {connected && (
         <button type="button" class="secondary box-narration" data-testid="box-narration" aria-pressed={narration}
-          aria-label={t(narration ? 'boxVoiceOn' : 'boxVoiceOff')} onClick={() => onNarration(!narration)}>
+          aria-describedby="box-voice-hint" onClick={() => onNarration(!narration)}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
             <path d="M3 9v6h4l5 4V5L7 9H3z" />
             {narration && <path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />}
           </svg>
-          <span>{t('boxVoice')}</span>
+          <span>{t(narration ? 'boxVoiceOn' : 'boxVoiceOff')}</span>
         </button>
       )}
+      {connected && <p class="hint" id="box-voice-hint" data-testid="box-voice-hint">{t('boxVoiceHint')}</p>}
     </section>
   );
 }

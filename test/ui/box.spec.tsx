@@ -156,7 +156,7 @@ describe('USB box', () => {
       await speak(box);
       await waitFor(() => expect(box.last?.state).toBe('error'));
       expect(box.last?.title).toBe(title);
-      expect(box.last?.body).toBe('Repite: fía doce mil a doña Rosa');
+      expect(box.last?.body).toBe('Aprieta y dilo otra vez');
       await waitFor(() => expect(screen.queryByTestId('draft-amount')).toBeNull());
       expect(store.confirmCalls).toHaveLength(0);
       await act(async () => { vi.advanceTimersByTime(3_000); });
@@ -176,7 +176,7 @@ describe('USB box', () => {
       await screen.findByTestId('customer-row-rosa');
       await speak(box);
       await waitFor(() => expect(box.last?.title).toBe('No te entendí'));
-      expect(box.last?.body).toBe('Repite: fía doce mil a doña Rosa');
+      expect(box.last?.body).toBe('Aprieta y dilo otra vez');
       await act(async () => { vi.advanceTimersByTime(4_200); });
       expect(box.last?.state).toBe('idle');
     });
@@ -420,6 +420,30 @@ describe('USB box', () => {
       expect(box.last?.state).toBe('idle');
       expect(store.confirmCalls).toHaveLength(0);
     });
+  });
+
+  it('the no-speech limit counts from the press: a long spoken cue does not stretch it past ~4 s', async () => {
+    const store = createMemoryStore({ customers: [rosa] });
+    const box = new FakeBox();
+    const transcribe = vi.fn(async () => ({ ok: true as const, text: 'x' }));
+    const now = vi.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(1_000_000);
+      render(<App store={store} extractor={extractor({ transcribe })} box={box} lang="es" />);
+      await screen.findByTestId('customer-row-rosa');
+      await act(async () => box.emit('button', { press: 'short' }));
+      // The cue took 3 s, so the mic opened 3 s after the press; 1 s of audio later it is 4.1 s since the press.
+      now.mockReturnValue(1_004_100);
+      await act(async () => { for (let seq = 0; seq < 19; seq += 1) box.emit('audioChunk', { seq, pcm: pcmChunk(0) }); });
+      expect(box.commands).not.toContain('stop');
+      await act(async () => box.emit('audioChunk', { seq: 19, pcm: pcmChunk(0) }));
+      expect(box.commands).toContain('stop');
+      await act(async () => box.emit('audio', clip));
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(box.last?.title).toBe('No te entendí');
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('speech then ~1.5 s of silence: the web stops the box and the clip is transcribed', async () => {
