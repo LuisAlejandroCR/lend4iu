@@ -1,6 +1,9 @@
 // Browser audio plumbing only. Speech recognition is deliberately delegated to Firebase AI Logic.
 import type { AudioClip } from '../ai/types.js';
+import { speakText } from './speech.js';
 import type { VoicePlatform, VoiceSession } from './types.js';
+
+const HARD_CAP_MS = 30_000;
 
 export function pcmToWav(samples: Float32Array, sampleRate: number): AudioClip {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -51,7 +54,7 @@ export const browserVoice: VoicePlatform = {
 
     return {
       close,
-      listen(turnSignal) {
+      listen(turnSignal, release) {
         if (closed || turnSignal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
         return new Promise((resolve, reject) => {
           const chunks: BlobPart[] = [];
@@ -101,38 +104,26 @@ export const browserVoice: VoicePlatform = {
             } catch (error) { reject(error); }
           };
           current.start();
+          const stopRecorder = () => {
+            clearInterval(interval);
+            if (current.state !== 'inactive') current.stop();
+          };
+          void release?.then(stopRecorder);
           interval = setInterval(() => {
             analyser.getFloatTimeDomainData(values);
             const rms = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
             const now = performance.now();
             if (rms > .018) { speechMs += 50; lastVoice = now; }
-            // A short turn ends on silence. Silence alone can never authorize or submit audio.
-            if ((speechMs >= 250 && now - lastVoice > 1200) || now - start > (speechMs ? 15000 : 9000)) {
-              clearInterval(interval);
-              if (current.state !== 'inactive') current.stop();
-            }
+            // Without a release signal a turn ends on silence. Silence alone can never authorize or submit audio.
+            const silent = !release && speechMs >= 250 && now - lastVoice > 1200;
+            const capped = now - start > (release ? HARD_CAP_MS : speechMs ? 15000 : 9000);
+            if (silent || capped) stopRecorder();
           }, 50);
         });
       },
       speak(text, lang, turnSignal) {
-        if (closed || turnSignal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
-        return new Promise((resolve, reject) => {
-          const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = lang === 'es' ? 'es-CO' : 'en-US';
-          const localVoice = window.speechSynthesis.getVoices().find((voice) => voice.localService && voice.lang.startsWith(lang));
-          if (localVoice) utterance.voice = localVoice;
-          const finish = (error?: Error) => {
-            clearTimeout(timer);
-            turnSignal.removeEventListener('abort', abort);
-            error ? reject(error) : resolve();
-          };
-          const abort = () => { window.speechSynthesis.cancel(); finish(new DOMException('Aborted', 'AbortError')); };
-          const timer = setTimeout(() => { window.speechSynthesis.cancel(); finish(new Error('speech_timeout')); }, 30000);
-          utterance.onend = () => finish();
-          utterance.onerror = () => finish(new Error('speech_failed'));
-          turnSignal.addEventListener('abort', abort, { once: true });
-          window.speechSynthesis.speak(utterance);
-        });
+        if (closed) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+        return speakText(text, lang, turnSignal);
       },
     };
   },

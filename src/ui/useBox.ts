@@ -4,10 +4,12 @@
 
 import { useEffect, useRef } from 'preact/hooks';
 import type { AudioClip, PhraseExtractor } from '../ai/types.js';
-import { createBoxController, type BoxContext, type ControllerEvent, type Effect } from '../device/controller.js';
+import { createBoxController, type BoxContext, type BoxTextKey, type ControllerEvent, type Effect } from '../device/controller.js';
 import type { BookId } from '../storage/types.js';
-import type { Lang, T } from '../i18n/index.js';
+import type { Lang, MessageKey, T } from '../i18n/index.js';
 import type { VoiceReview } from '../voice/types.js';
+import type { Narrator } from '../voice/narrator.js';
+import { spokenNumber } from '../voice/speech.js';
 import { formatCop } from './format.js';
 import type { BoxLike } from './BoxPanel.js';
 
@@ -24,7 +26,23 @@ interface Args {
   readonly boxStatus: string;
   readonly proposeSpoken: (phrase: string, amountOnly: boolean, signal: AbortSignal) => Promise<'proposed' | 'unusable' | 'none'>;
   readonly closeDraft: () => void;
+  readonly narrator: Narrator;
+  readonly narrationOn: boolean;
 }
+
+const SPOKEN_KEYS: Partial<Record<BoxTextKey, MessageKey>> = {
+  'box.listening': 'boxSay_listening',
+  'box.thinking': 'boxSay_thinking',
+  'box.notUnderstood': 'boxSay_notUnderstood',
+  'box.cancelled': 'boxSay_cancelled',
+  'box.offline': 'boxSay_offline',
+  'box.private': 'boxSay_private',
+  'box.noTranscribe': 'boxSay_noTranscribe',
+  'box.saveFailed': 'boxSay_saveFailed',
+  'box.blocked': 'boxSay_blocked',
+};
+
+const BOX_EVENTS: ReadonlyArray<ControllerEvent['t']> = ['button', 'audio', 'audioFailed', 'failed', 'saved', 'saveFailed'];
 
 function draftIdOf(review: VoiceReview): string | null {
   try {
@@ -36,6 +54,10 @@ function draftIdOf(review: VoiceReview): string | null {
 }
 
 const BODY_MAX = 60;
+/** Result cards (saved, cancelled, errors) return to the start card after this long unless something else happens first. */
+export const RESULT_HOLD_MS = 4_000;
+/** Upper bound on how long the box waits for the spoken "listening" line before it starts recording. */
+export const LISTEN_CUE_MAX_MS = 3_000;
 
 /** "Fiado $ 12.000 · Rosa Pérez": the amount is never cut; only the customer name is shortened to fit the box body. */
 export function boxSummary(t: T, review: Pick<VoiceReview, 'kind' | 'amountCop' | 'customer'>): string {
@@ -54,6 +76,46 @@ export function useBox(args: Args): void {
   latest.current = args;
   const skipContext = useRef(false);
   const abort = useRef<AbortController | null>(null);
+  const awaitingTranscript = useRef(false);
+  const lastReview = useRef<string | null>(null);
+  const lastKey = useRef<BoxTextKey | null>(null);
+  const saved = useRef<{ name: string; balance: number } | null>(null);
+  const resultTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingListen = useRef<(() => void) | null>(null);
+
+  function clearResultTimer(): void {
+    if (resultTimer.current) clearTimeout(resultTimer.current);
+    resultTimer.current = null;
+  }
+
+  /** Sends a deferred listen right away (another box event arrived first) so the box never misses its stop. */
+  function flushListen(): void {
+    const send = pendingListen.current;
+    pendingListen.current = null;
+    send?.();
+  }
+
+  /** The spoken cue plays before the box opens its mic, so the computer speaker is not recorded with the phrase. */
+  function startListening(): void {
+    const a = latest.current;
+    if (!a.narrationOn) {
+      a.box.listen();
+      return;
+    }
+    let sent = false;
+    const send = () => {
+      if (sent) return;
+      sent = true;
+      if (pendingListen.current === send) pendingListen.current = null;
+      clearTimeout(cap);
+      if (controller.current.phase === 'listening') latest.current.box.listen();
+    };
+    const cap = setTimeout(send, LISTEN_CUE_MAX_MS);
+    pendingListen.current = send;
+    lastKey.current = 'box.listening';
+    lastReview.current = null;
+    void a.narrator.say(a.t('boxSay_listening'), a.lang, a.book === 'private' ? { localOnly: true } : undefined).then(send);
+  }
 
   function context(): BoxContext {
     const a = latest.current;
@@ -75,12 +137,43 @@ export function useBox(args: Args): void {
     return latest.current.t(key, params);
   }
 
-  function run(effects: Effect[]): void {
+  function narrate(effect: Extract<Effect, { t: 'show' }>, event: ControllerEvent): void {
+    const a = latest.current;
+    const key = effect.title.key;
+    const afterTranscript = event.t === 'context' && key === 'box.review' && awaitingTranscript.current;
+    if (!afterTranscript && !BOX_EVENTS.includes(event.t)) return;
+    let line: string | null = null;
+    const spoken = SPOKEN_KEYS[key];
+    if (key === 'box.listening' && lastKey.current === key && pendingListen.current) return;
+    if (spoken) {
+      if (key === 'box.thinking' && lastKey.current === key) return;
+      line = a.t(spoken);
+    } else if (key === 'box.review') {
+      const review = a.getReview();
+      if (!review || event.t === 'saveFailed') return;
+      if (effect.draftId !== undefined && lastReview.current === effect.draftId) return;
+      lastReview.current = effect.draftId ?? null;
+      awaitingTranscript.current = false;
+      line = a.t('boxSay_review', {
+        kind: a.t(review.kind === 'charge' ? 'kindCharge' : 'kindPayment'),
+        amount: spokenNumber(a.lang, review.amountCop), name: review.customer,
+      });
+    } else if (key === 'box.saved') {
+      if (!saved.current) return;
+      line = a.t('boxSay_saved', { name: saved.current.name, balance: spokenNumber(a.lang, saved.current.balance) });
+    }
+    if (line === null) return;
+    if (key !== 'box.review') lastReview.current = null;
+    lastKey.current = key;
+    if (a.narrationOn) a.narrator.say(line, a.lang, a.book === 'private' ? { localOnly: true } : undefined);
+  }
+
+  function run(effects: Effect[], event: ControllerEvent): void {
     const a = latest.current;
     for (const effect of effects) {
       switch (effect.t) {
         case 'send':
-          if (effect.cmd === 'listen') a.box.listen();
+          if (effect.cmd === 'listen') startListening();
           else a.box.stop();
           break;
         case 'show':
@@ -90,14 +183,17 @@ export function useBox(args: Args): void {
             body: effect.body ? text(effect.body.key, effect.body.params) : '',
             ...(effect.draftId !== undefined ? { draftId: effect.draftId } : {}),
           });
+          narrate(effect, event);
           break;
         case 'transcribe':
+          awaitingTranscript.current = true;
           void transcribe(effect.clip);
           break;
         case 'confirm':
           void confirm(effect.draftId);
           break;
         case 'cancel':
+          awaitingTranscript.current = false;
           abort.current?.abort();
           a.closeDraft();
           break;
@@ -106,7 +202,19 @@ export function useBox(args: Args): void {
   }
 
   function dispatch(event: ControllerEvent): void {
-    run(controller.current.handle(event, context()));
+    clearResultTimer();
+    if (event.t === 'disconnected' || event.t === 'hello') pendingListen.current = null;
+    else if (event.t === 'button' || event.t === 'audio' || event.t === 'audioFailed') flushListen();
+    const effects = controller.current.handle(event, context());
+    run(effects, event);
+    const shown = effects.filter((effect): effect is Extract<Effect, { t: 'show' }> => effect.t === 'show').pop();
+    if (shown && (shown.state === 'saved' || shown.state === 'error' || shown.title.key === 'box.cancelled')) {
+      resultTimer.current = setTimeout(() => {
+        resultTimer.current = null;
+        if (latest.current.boxStatus === 'connected') dispatch({ t: 'context' });
+      }, RESULT_HOLD_MS);
+    }
+    if (event.t === 'failed' || event.t === 'audioFailed') awaitingTranscript.current = false;
   }
 
   async function transcribe(clip: AudioClip): Promise<void> {
@@ -148,6 +256,7 @@ export function useBox(args: Args): void {
       return;
     }
     skipContext.current = true;
+    saved.current = review ? { name: review.customer, balance } : null;
     dispatch({ t: 'saved', balance: formatCop(balance) });
   }
 
@@ -163,6 +272,8 @@ export function useBox(args: Args): void {
     return () => {
       for (const off of offs) off();
       abort.current?.abort();
+      clearResultTimer();
+      pendingListen.current = null;
     };
   }, [args.box]);
 

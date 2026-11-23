@@ -18,6 +18,9 @@ import { BoxPanel, type BoxLike } from './BoxPanel.js';
 import { useBox } from './useBox.js';
 import { BoxConnection } from '../device/box.js';
 import type { VoicePlatform, VoiceReview } from '../voice/types.js';
+import { createNarrator, type Narrator } from '../voice/narrator.js';
+import { speakText } from '../voice/speech.js';
+import { loadNarration, saveNarration } from './narration.js';
 
 export interface AppProps {
   readonly store: LedgerStore;
@@ -29,13 +32,19 @@ export interface AppProps {
   readonly voicePlatform?: VoicePlatform;
   /** Optional USB box; defaults to a real Web Serial connection (unsupported outside desktop Chrome). */
   readonly box?: BoxLike;
+  /** Spoken narration of the box flow; defaults to the browser speech synthesis. */
+  readonly narrator?: Narrator;
 }
 
 
 type Pending = { readonly type: 'reverse'; readonly target: Movement } | { readonly type: 'reset' } | null;
 
-export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp }: AppProps) {
+export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp, narrator: narratorProp }: AppProps) {
   const [box] = useState<BoxLike>(() => boxProp ?? new BoxConnection());
+  const [narration, setNarration] = useState(loadNarration);
+  const narrationRef = useRef(narration);
+  narrationRef.current = narration;
+  const [narrator] = useState<Narrator>(() => narratorProp ?? createNarrator({ speak: speakText, isMuted: () => !narrationRef.current }));
   const [boxStatus, setBoxStatus] = useState<string>(box.status);
   const [reviewSig, setReviewSig] = useState<string | null>(null);
   const [store, setStore] = useState(initialStore);
@@ -193,6 +202,12 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     return outcome;
   }
 
+  function changeNarration(on: boolean) {
+    setNarration(on);
+    saveNarration(on);
+    if (!on) narrator.cancel();
+  }
+
   function toggleLang() {
     const next: Lang = lang === 'es' ? 'en' : 'es';
     setLang(next);
@@ -259,9 +274,26 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       ? t('aiOffline')
       : t(`aiDevice_${device ?? 'unknown'}`);
   const canPrepare = extractor.configured && online && device === 'downloadable';
+  const aiPill = canPrepare ? (
+    <button
+      type="button"
+      class="pill"
+      data-testid="ai-status"
+      onClick={() => {
+        setDevice('downloading');
+        extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
+      }}
+    >
+      {aiLabel}
+    </button>
+  ) : (
+    <span class="pill" data-testid="ai-status">
+      {aiLabel}
+    </span>
+  );
   const pendingMovement = pending?.type === 'reverse' ? pending.target : null;
   const owner = pendingMovement ? ledger.customers.find((c) => c.id === pendingMovement.customerId) : undefined;
-  useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null) });
+  useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null), narrator, narrationOn: narration });
   const statusText = status.key ? t(status.key, status.params) : '';
 
   return (
@@ -303,7 +335,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         {!draft && <div class="intro"><h1>{t('appTitle')}</h1><p>{t('appSubtitle')}</p></div>}
         <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status">{statusText}</div>
 
-        <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
+        <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`} status={aiPill}
           {...(voicePlatform ? { platform: voicePlatform } : {})}
           getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
 
@@ -333,27 +365,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         </section>
         </details>
 
-        <div class="model-status">
-          {canPrepare ? (
-            <button
-              type="button"
-              class="pill"
-              data-testid="ai-status"
-              onClick={() => {
-                setDevice('downloading');
-                extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
-              }}
-            >
-              {aiLabel}
-            </button>
-          ) : (
-            <span class="pill" data-testid="ai-status">
-              {aiLabel}
-            </span>
-          )}
-        </div>
-
-        <BoxPanel box={box} t={t} />
+        <BoxPanel box={box} t={t} narration={narration} onNarration={changeNarration} />
 
         <ErrorBoundary message={t('renderError')}>
         {openId ? (

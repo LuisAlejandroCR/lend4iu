@@ -96,7 +96,7 @@ describe('USB box', () => {
     render(<App store={store} extractor={extractor({ transcribe })} box={box} lang="es" />);
     await screen.findByTestId('customer-row-rosa');
     await act(async () => box.emit('button', { press: 'short' }));
-    expect(box.commands).toContain('listen');
+    await waitFor(() => expect(box.commands).toContain('listen'));
     await act(async () => box.emit('audio', clip));
     await screen.findByTestId('draft-amount');
     expect(transcribe).toHaveBeenCalledTimes(1);
@@ -211,6 +211,36 @@ describe('USB box', () => {
     fireEvent.click(screen.getByTestId('save-btn'));
     await waitFor(() => expect(norm(screen.getByTestId('balance-rosa').textContent)).toBe('$ 12.000'));
     expect(store.confirmCalls).toHaveLength(1);
+  });
+
+  it('returns to the start card about 4 s after a result, and any box event cancels that', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const store = createMemoryStore({ customers: [rosa] });
+      const box = new FakeBox();
+      render(<App store={store} extractor={extractor()} box={box} lang="es" />);
+      await screen.findByTestId('customer-row-rosa');
+      await fillManualDraft();
+      await waitFor(() => expect(box.last?.state).toBe('review'));
+      await act(async () => box.emit('button', { press: 'short' }));
+      await waitFor(() => expect(box.last?.state).toBe('saved'));
+      await act(async () => { vi.advanceTimersByTime(3_000); });
+      expect(box.last?.state).toBe('saved');
+      await act(async () => { vi.advanceTimersByTime(1_200); });
+      expect(box.last?.state).toBe('idle');
+      expect(store.confirmCalls).toHaveLength(1);
+
+      await act(async () => box.emit('button', { press: 'long' }));
+      expect(box.last?.title).toBe('Cancelado');
+      await act(async () => { vi.advanceTimersByTime(2_000); });
+      await act(async () => box.emit('button', { press: 'short' }));
+      expect(box.last?.state).toBe('listening');
+      await act(async () => { vi.advanceTimersByTime(5_000); });
+      expect(box.last?.state).toBe('listening');
+      expect(store.confirmCalls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a one-line note when Web Serial is unsupported', async () => {

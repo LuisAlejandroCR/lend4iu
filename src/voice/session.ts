@@ -1,6 +1,8 @@
+// session.ts: confirmation gate, spoken commands and the per-utterance conversation logic (one turn per press).
 // Turn-taking, explicit confirmation and persistence are separate from transcription.
-import type { PhraseExtractor, Lang } from '../ai/types.js';
+import type { AudioClip, PhraseExtractor, Lang } from '../ai/types.js';
 import type { T } from '../i18n/index.js';
+import { spokenNumber } from './speech.js';
 import type { VoiceReview, VoiceSession } from './types.js';
 
 export type VoicePhase = 'starting' | 'listening' | 'thinking' | 'speaking' | 'confirming' | 'saving';
@@ -28,31 +30,39 @@ export function voiceCommand(text: string): 'confirm' | 'cancel' | 'repeat' | 'c
   return 'entry';
 }
 
-interface SessionOptions {
-  session: VoiceSession;
+interface ConversationOptions {
+  session: Pick<VoiceSession, 'speak'>;
   extractor: PhraseExtractor;
   lang: Lang;
   t: T;
-  signal: AbortSignal;
   getReview(): VoiceReview | null;
   propose(text: string, amountOnly: boolean, signal: AbortSignal): Promise<void>;
   cancel(): void;
-  phase(phase: VoicePhase): void;
+  phase(phase: VoicePhase | null): void;
   transcript(text: string): void;
+  /** The user asked to stop talking to the app (command "stop"). */
+  stop(): void;
 }
 
-export async function runVoiceSession(options: SessionOptions): Promise<void> {
-  const { session, extractor, lang, t, signal } = options;
+export interface VoiceConversation {
+  /** Handles one utterance. A null clip means nothing usable was recorded: nothing is transcribed or saved. */
+  turn(audio: AudioClip | null, signal: AbortSignal): Promise<void>;
+}
+
+export function createVoiceConversation(options: ConversationOptions): VoiceConversation {
+  const { session, extractor, lang, t } = options;
   const gate = new ConfirmationGate();
-  const number = (value: number) => new Intl.NumberFormat(lang === 'es' ? 'es-CO' : 'en-US', { maximumFractionDigits: 0 }).format(value);
-  const speak = async (text: string) => {
+  let correcting = false;
+  const number = (value: number) => spokenNumber(lang, value);
+
+  async function say(text: string, signal: AbortSignal) {
     options.phase('speaking');
     await session.speak(text, lang, signal);
-    // Stop speech before reopening input; never capture the app's own readback as a command.
-    await new Promise((resolve) => setTimeout(resolve, 250));
     signal.throwIfAborted();
-  };
-  async function readback() {
+  }
+
+  async function readback(signal: AbortSignal) {
+    const speak = (text: string) => say(text, signal);
     gate.clear();
     const review = options.getReview();
     if (!review) { await speak(t('voiceNeedsDetails')); return; }
@@ -64,47 +74,47 @@ export async function runVoiceSession(options: SessionOptions): Promise<void> {
     if (options.getReview()?.fingerprint === review.fingerprint) gate.arm(review);
   }
 
-  if (!extractor.transcribe) throw new Error('voice_not_configured');
-  let correcting = false;
-  if (options.getReview()) await readback();
-  else await speak(t('voiceWelcome'));
-
-  while (!signal.aborted) {
-    options.phase(options.getReview() && !correcting ? 'confirming' : 'listening');
-    const audio = await session.listen(signal);
-    signal.throwIfAborted();
-    if (!audio) { gate.clear(); await speak(t('voiceQuiet')); return; }
+  async function handle(audio: AudioClip | null, signal: AbortSignal) {
+    const speak = (text: string) => say(text, signal);
+    if (!audio) { await speak(t('voiceHoldHint')); return; }
+    if (!extractor.transcribe) throw new Error('voice_not_configured');
     options.phase('thinking');
     const result = await extractor.transcribe({ audio, lang, book: 'demo', signal });
     signal.throwIfAborted();
     if (!result.ok) { gate.clear(); throw new Error('transcription_failed'); }
     options.transcript(result.text);
     const command = voiceCommand(result.text);
-    if (command === 'stop') { gate.clear(); return; }
-    if (command === 'cancel') {
-      gate.clear(); correcting = false; options.cancel(); await speak(t('voiceCancelled')); continue;
-    }
-    if (command === 'repeat') { await readback(); continue; }
+    if (command === 'stop') { gate.clear(); correcting = false; options.stop(); return; }
+    if (command === 'cancel') { gate.clear(); correcting = false; options.cancel(); await speak(t('voiceCancelled')); return; }
+    if (command === 'repeat') { await readback(signal); return; }
     if (command === 'correct') {
       gate.clear();
-      if (!options.getReview()) { await speak(t('voiceNeedsDetails')); continue; }
-      correcting = true; await speak(t('voiceAmountPrompt')); continue;
+      if (!options.getReview()) { await speak(t('voiceNeedsDetails')); return; }
+      correcting = true; await speak(t('voiceAmountPrompt')); return;
     }
     if (command === 'confirm') {
       const review = options.getReview();
-      if (!gate.take(review) || !review || correcting) { await readback(); continue; }
+      if (!gate.take(review) || !review || correcting) { await readback(signal); return; }
       signal.throwIfAborted();
       options.phase('saving');
       const saved = await review.confirm();
       signal.throwIfAborted();
-      if (saved === null) { await speak(t('voiceSaveFailed')); continue; }
+      if (saved === null) { await speak(t('voiceSaveFailed')); return; }
       await speak(t('voiceSaved', { name: review.customer, balance: number(saved) }));
-      continue;
+      return;
     }
     gate.clear();
     await options.propose(result.text, correcting, signal);
     signal.throwIfAborted();
     correcting = false;
-    await readback();
+    await readback(signal);
   }
+
+  return {
+    async turn(audio, signal) {
+      await handle(audio, signal);
+      signal.throwIfAborted();
+      options.phase(options.getReview() && !correcting ? 'confirming' : null);
+    },
+  };
 }

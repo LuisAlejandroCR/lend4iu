@@ -12,8 +12,12 @@ export interface VoiceReview {
 }
 
 export interface VoiceSession {
-  /** Resolves null after silence. No audio is submitted in that case. */
-  listen(signal: AbortSignal): Promise<AudioClip | null>;
+  /**
+   * Records one utterance. Resolves null when no speech was heard. Without `release` the recording ends on
+   * trailing silence; with `release` (push-to-talk) it ends when that promise resolves and never on silence.
+   * Either way a hard cap applies. Aborting `signal` rejects with an AbortError.
+   */
+  listen(signal: AbortSignal, release?: Promise<void>): Promise<AudioClip | null>;
   speak(text: string, lang: Lang, signal: AbortSignal): Promise<void>;
   close(): void;
 }
