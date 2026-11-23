@@ -76,14 +76,13 @@ async function reachReview(box: FakeBox) {
 }
 
 describe('box narration', () => {
-  it('narrates listening, thinking and the review in full sentences', async () => {
+  it('says nothing while listening (the card and the box beep are the cue), then narrates thinking and the review', async () => {
     const { box, texts } = await mount();
     await act(async () => box.emit('button', { press: 'short' }));
-    expect(texts()).toEqual(['Te escucho. Aprieta el botón al terminar.']);
+    expect(texts()).toEqual([]);
     await act(async () => box.emit('audio', clip));
     await waitFor(() => expect(box.last?.state).toBe('review'));
     expect(texts()).toEqual([
-      'Te escucho. Aprieta el botón al terminar.',
       'Un momento, estoy entendiendo.',
       'Fiado de 12.000 pesos para Rosa. ¿Lo anoto? Botón corto: sí. Botón largo: no.',
     ]);
@@ -120,7 +119,7 @@ describe('box narration', () => {
     await act(async () => box.emit('button', { press: 'short' }));
     await act(async () => box.emit('audio', clip));
     await waitFor(() => expect(box.last?.state).toBe('error'));
-    expect(texts().at(-1)).toBe('No te entendí. Aprieta el botón y vuelve a decirlo.');
+    expect(texts().at(-1)).toBe('No te entendí. Acércate a la caja, aprieta el botón y vuelve a decirlo.');
   });
 
   it('does not narrate a draft typed in the web', async () => {
@@ -178,27 +177,22 @@ describe('box narration', () => {
     expect(demo.lines[0]?.opts).toBeUndefined();
   });
 
-  it('opens the box mic only after the listening line ends, or right away if the button comes first', async () => {
+  it('opens the box mic at once and silences the computer first, so no spoken line is recorded', async () => {
     const store = createMemoryStore({ customers: [rosa] });
     const box = new FakeBox();
     const calls: string[] = [];
     box.listen = () => { calls.push('listen'); };
     box.stop = () => { calls.push('stop'); };
-    let end!: () => void;
-    const narrator: Narrator = { say: (text) => { calls.push(`say:${text}`); return new Promise<void>((resolve) => { end = resolve; }); }, cancel: vi.fn() };
+    const narrator: Narrator = { say: async (text) => { calls.push(`say:${text}`); }, cancel: () => { calls.push('cancel'); } };
     render(<App store={store} extractor={extractor()} box={box} narrator={narrator} lang="es" />);
     await screen.findByTestId('customer-row-rosa');
     await act(async () => box.emit('button', { press: 'short' }));
-    expect(calls).toEqual(['say:Te escucho. Aprieta el botón al terminar.']);
-    await act(async () => { end(); });
-    expect(calls.at(-1)).toBe('listen');
+    expect(calls).toEqual(['cancel', 'listen']);
 
     await act(async () => box.emit('button', { press: 'long' }));
     calls.length = 0;
     await act(async () => box.emit('button', { press: 'short' }));
     await act(async () => box.emit('button', { press: 'short' }));
-    expect(calls.filter((c) => !c.startsWith('say:'))).toEqual(['listen', 'stop']);
-    await act(async () => { end(); });
-    expect(calls.filter((c) => c === 'listen')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'listen' || c === 'stop')).toEqual(['listen', 'stop']);
   });
 });

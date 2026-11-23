@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import type { AudioClip, PhraseExtractor } from '../ai/types.js';
 import { createBoxController, type BoxContext, type BoxTextKey, type ControllerEvent, type DraftIssue, type Effect } from '../device/controller.js';
-import { createEndpointer, NO_SPEECH_MS } from '../device/endpoint.js';
+import { createEndpointer, NO_SPEECH_MS, rmsOf } from '../device/endpoint.js';
 import type { BookId } from '../storage/types.js';
 import type { Lang, MessageKey, T } from '../i18n/index.js';
 import type { VoiceReview } from '../voice/types.js';
@@ -38,7 +38,6 @@ interface Args {
 }
 
 const SPOKEN_KEYS: Partial<Record<BoxTextKey, MessageKey>> = {
-  'box.listening': 'boxSay_listening',
   'box.thinking': 'boxSay_thinking',
   'box.notUnderstood': 'boxSay_notUnderstood',
   'box.cancelled': 'boxSay_cancelled',
@@ -55,7 +54,7 @@ const SPOKEN_KEYS: Partial<Record<BoxTextKey, MessageKey>> = {
   'box.cantSave': 'boxSay_cantSave',
 };
 
-const BOX_EVENTS: ReadonlyArray<ControllerEvent['t']> = ['button', 'audio', 'audioFailed', 'failed', 'proposed', 'saved', 'saveFailed'];
+const BOX_EVENTS: ReadonlyArray<ControllerEvent['t']> = ['button', 'audio', 'audioFailed', 'noSpeech', 'failed', 'proposed', 'saved', 'saveFailed'];
 
 function draftIdOf(review: VoiceReview): string | null {
   try {
@@ -71,8 +70,6 @@ const BODY_MAX = 60;
 export const RESULT_HOLD_MS = 4_000;
 /** With nobody speaking, the mic is still kept open at least this long, even if the spoken cue used up most of NO_SPEECH_MS. */
 export const MIN_OPEN_MIC_MS = 2_000;
-/** Upper bound on how long the box waits for the spoken "listening" line before it starts recording. */
-export const LISTEN_CUE_MAX_MS = 3_000;
 
 /** "Fiado $ 12.000 · Rosa Pérez": the amount is never cut; only the customer name is shortened to fit the box body. */
 export function boxSummary(t: T, review: Pick<VoiceReview, 'kind' | 'amountCop' | 'customer'>): string {
@@ -96,48 +93,38 @@ export function useBox(args: Args): void {
   const lastKey = useRef<BoxTextKey | null>(null);
   const saved = useRef<{ name: string; balance: number } | null>(null);
   const resultTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingListen = useRef<(() => void) | null>(null);
   const endpointer = useRef(createEndpointer());
-  /** The web stopped the box because nobody spoke: the clip that follows is not sent to transcribe. */
-  const silentStop = useRef(false);
   /** When the user pressed to talk: the no-speech limit counts from the press, not from when the mic opened. */
   const pressedAt = useRef(0);
+  /** Dev only: RMS of every 100 ms chunk of the current turn, logged once per turn to calibrate the endpointer. */
+  const micTrace = useRef<number[]>([]);
 
   function clearResultTimer(): void {
     if (resultTimer.current) clearTimeout(resultTimer.current);
     resultTimer.current = null;
   }
 
-  /** Sends a deferred listen right away (another box event arrived first) so the box never misses its stop. */
-  function flushListen(): void {
-    const send = pendingListen.current;
-    pendingListen.current = null;
-    send?.();
-  }
-
-  /** The spoken cue plays before the box opens its mic, so the computer speaker is not recorded with the phrase. */
+  /**
+   * The mic opens at once: the listening card and the box's own beep are the cue. The computer is silenced first so
+   * a line still playing (say, the last "I didn't get that") is not recorded with the phrase.
+   */
   function startListening(): void {
     const a = latest.current;
     endpointer.current.reset();
-    silentStop.current = false;
     pressedAt.current = Date.now();
-    if (!a.narrationOn) {
-      a.box.listen();
-      return;
-    }
-    let sent = false;
-    const send = () => {
-      if (sent) return;
-      sent = true;
-      if (pendingListen.current === send) pendingListen.current = null;
-      clearTimeout(cap);
-      if (controller.current.phase === 'listening') latest.current.box.listen();
-    };
-    const cap = setTimeout(send, LISTEN_CUE_MAX_MS);
-    pendingListen.current = send;
+    micTrace.current = [];
+    a.narrator.cancel();
     lastKey.current = 'box.listening';
     lastReview.current = null;
-    void a.narrator.say(a.t('boxSay_listening'), a.lang, a.book === 'private' ? { localOnly: true } : undefined).then(send);
+    a.box.listen();
+  }
+
+  /** Dev only: one console line per turn with why it stopped, timings and the RMS of each 100 ms chunk. */
+  function logTrace(reason: string): void {
+    const rms = micTrace.current;
+    if (rms.length === 0) return;
+    micTrace.current = [];
+    console.info(`[lend4iu] box mic | stop: ${reason} | since press ${Date.now() - pressedAt.current} ms | audio ${rms.length * 100} ms | rms: ${rms.join(' ')}`);
   }
 
   function context(): BoxContext {
@@ -171,7 +158,6 @@ export function useBox(args: Args): void {
     if (!afterTranscript && !BOX_EVENTS.includes(event.t)) return;
     let line: string | null = null;
     const spoken = SPOKEN_KEYS[key];
-    if (key === 'box.listening' && lastKey.current === key && pendingListen.current) return;
     if (spoken) {
       if (key === 'box.thinking' && lastKey.current === key) return;
       line = a.t(spoken);
@@ -229,13 +215,8 @@ export function useBox(args: Args): void {
   }
 
   function dispatch(event: ControllerEvent): void {
-    if (event.t === 'disconnected' || event.t === 'hello') {
-      clearResultTimer();
-      pendingListen.current = null;
-    } else if (event.t === 'button' || event.t === 'audio' || event.t === 'audioFailed') {
-      clearResultTimer();
-      flushListen();
-    }
+    // The hold timer ends only with a new card (below) or a disconnect: a late clip after a result card must not freeze it.
+    if (event.t === 'disconnected') clearResultTimer();
     const effects = controller.current.handle(event, context());
     run(effects, event);
     const shown = effects.filter((effect): effect is Extract<Effect, { t: 'show' }> => effect.t === 'show').pop();
@@ -306,21 +287,17 @@ export function useBox(args: Args): void {
       box.on('audioChunk', ({ seq, pcm }) => {
         if (controller.current.phase !== 'listening') return;
         if (seq === 0) endpointer.current.reset();
+        if (import.meta.env.DEV) micTrace.current.push(Math.round(rmsOf(pcm)));
         const ep = endpointer.current;
         let decision = ep.push(pcm);
         if (decision === null && !ep.heardSpeech && ep.elapsedMs >= MIN_OPEN_MIC_MS && Date.now() - pressedAt.current >= NO_SPEECH_MS) decision = 'no_speech';
         if (decision === null) return;
-        if (import.meta.env.DEV) console.debug('[lend4iu] box stop', decision, `audio ${ep.elapsedMs} ms`, `since press ${Date.now() - pressedAt.current} ms`);
-        // Same as a short press: the box stops and sends what it has.
-        silentStop.current = decision === 'no_speech';
-        dispatch({ t: 'button', press: 'short' });
+        if (import.meta.env.DEV) logTrace(decision);
+        // Nobody spoke: stop and say so at once, nothing to transcribe. Speech ended: same as a short press.
+        dispatch(decision === 'no_speech' ? { t: 'noSpeech' } : { t: 'button', press: 'short' });
       }),
       box.on('audio', (clip) => {
-        if (silentStop.current) {
-          silentStop.current = false;
-          dispatch({ t: 'audioFailed' });
-          return;
-        }
+        if (import.meta.env.DEV && micTrace.current.length > 0) logTrace('manual');
         dispatch({ t: 'audio', clip });
       }),
       box.on('audioFailed', () => dispatch({ t: 'audioFailed' })),
@@ -331,7 +308,6 @@ export function useBox(args: Args): void {
       for (const off of offs) off();
       abort.current?.abort();
       clearResultTimer();
-      pendingListen.current = null;
     };
   }, [args.box]);
 

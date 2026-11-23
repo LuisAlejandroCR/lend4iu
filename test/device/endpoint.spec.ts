@@ -1,17 +1,18 @@
-// endpoint.spec.ts: web-side end-of-speech on synthetic 16 kHz PCM — silence stops at ~4 s, speech then
-// ~1.5 s of silence stops, a click does not count as speech, and room noise raises the threshold.
+// endpoint.spec.ts: web-side end-of-speech on synthetic 16 kHz PCM, including two RMS traces measured on the
+// real box (2026-11-23): a silent turn must stop as no-speech at 4 s, a spoken one must be heard.
 
 import { describe, expect, it } from 'vitest';
 import { createEndpointer, rmsOf } from '../../src/device/endpoint.js';
 
 const CHUNK = 1600; // 100 ms at 16 kHz, like the firmware
 
-/** One 100 ms chunk: a sine of the given amplitude (0 = digital silence) plus optional fixed noise. */
-function chunk(amplitude: number, noise = 0): Uint8Array {
+/** One 100 ms chunk whose RMS is about `rms` (a 220 Hz sine), plus an optional DC offset. */
+function chunk(rms: number, dc = 0): Uint8Array {
   const out = new Uint8Array(CHUNK * 2);
   const view = new DataView(out.buffer);
+  const amp = rms * Math.SQRT2;
   for (let i = 0; i < CHUNK; i += 1) {
-    const s = amplitude * Math.sin((2 * Math.PI * 220 * i) / 16000) + (i % 2 === 0 ? noise : -noise);
+    const s = amp * Math.sin((2 * Math.PI * 220 * i) / 16000) + dc;
     view.setInt16(i * 2, Math.max(-32768, Math.min(32767, Math.round(s))), true);
   }
   return out;
@@ -26,71 +27,107 @@ function feed(e: ReturnType<typeof createEndpointer>, chunks: Uint8Array[]): { a
 }
 
 const repeat = (n: number, c: Uint8Array) => Array.from({ length: n }, () => c);
+const trace = (values: number[]) => values.map((v) => chunk(v));
+
+/** Real box, user silent (it used to be taken as speech and sent to transcribe). */
+const SILENT_TURN = [1760, 561, 881, 1431, 1440, 2450, 1045, 1843, 297, 2031, 335, 335, 432, 891, 1279, 859, 356, 326, 355, 197, 345, 298, 257, 360, 288, 203, 335, 311, 216, 363, 305];
+/** Real box, user said «Fíele 12.000 a Rosa» and pressed to stop. */
+const SPOKEN_TURN = [5333, 4297, 292, 235, 215, 669, 1073, 3768, 3756, 553, 2895, 639, 298, 2856, 3133, 480, 440, 4182, 474, 448, 4223, 1471, 3489, 3485, 259, 227, 880, 2497, 3500, 1199, 3442, 3961, 3511, 3636, 431, 2407, 219, 324];
+
+/** Real box, day 2: silent, with the box's periodic 850-1450 noise. */
+const SILENT_TURN_NOISY = [1951, 624, 891, 916, 331, 889, 897, 289, 311, 907, 370, 844, 312, 843, 349, 906, 399, 295, 352, 863, 879, 1216, 216, 425, 377, 825, 1457, 895, 255, 359, 1195, 406, 303, 841, 249, 894];
+/** Real box, day 2: «12.000» said softly; it used to be cut at 4 s as no-speech while the user was still talking. */
+const SOFT_TURN = [2218, 2298, 1487, 1248, 388, 1225, 375, 952, 779, 892, 1350, 957, 2049, 531, 538, 653, 1263, 648, 975, 548, 385, 1451, 874, 549, 551, 424, 1217, 348, 322, 316, 418, 507, 935, 392, 267, 2200];
+/** Real box, day 2: «Rosa abonó 9000», stopped by hand. */
+const PAYMENT_TURN = [1863, 1051, 2872, 1950, 1198, 3580, 2242, 2296, 1069, 1759, 1209, 482, 883, 732, 634, 2509, 610, 2424, 480, 353, 2480, 1750, 522, 538, 583, 998, 2089, 2608, 1198, 2475, 1195, 324, 351, 860, 292, 1857, 901, 309, 313, 675, 368, 1204, 457, 390, 596, 549, 5226, 849, 3527];
 
 describe('endpointer', () => {
-  it('rms of a full-scale-ish sine is amplitude / sqrt(2)', () => {
-    expect(rmsOf(chunk(10000))).toBeGreaterThan(7000);
-    expect(rmsOf(chunk(10000))).toBeLessThan(7150);
+  it('real silent turn with the box display noise: no speech at 4 s', () => {
+    const e = createEndpointer();
+    expect(feed(e, [...trace(SILENT_TURN_NOISY), ...repeat(20, chunk(300))])).toEqual({ at: 4000, decision: 'no_speech' });
+  });
+
+  it('real soft speech is heard and never cut mid-phrase', () => {
+    const e = createEndpointer();
+    expect(feed(e, trace(SOFT_TURN))).toBeNull();
+    expect(e.heardSpeech).toBe(true);
+  });
+
+  it('real payment phrase runs to the manual stop without an early cut', () => {
+    const e = createEndpointer();
+    expect(feed(e, trace(PAYMENT_TURN))).toBeNull();
+    expect(e.heardSpeech).toBe(true);
+  });
+
+  it('rms of a sine and of a pure DC offset', () => {
+    expect(rmsOf(chunk(3000))).toBeGreaterThan(2950);
+    expect(rmsOf(chunk(3000))).toBeLessThan(3050);
+    expect(rmsOf(chunk(0, 2000))).toBe(0);
     expect(rmsOf(new Uint8Array(0))).toBe(0);
   });
 
-  it('no speech: stops after 4 s, once', () => {
+  it('real silent turn (start beep and echo, then room noise): no speech at 4 s, never transcribed', () => {
     const e = createEndpointer();
-    expect(feed(e, repeat(60, chunk(0)))).toEqual({ at: 4000, decision: 'no_speech' });
-    expect(e.push(chunk(0))).toBeNull();
+    expect(feed(e, [...trace(SILENT_TURN), ...repeat(20, chunk(300))])).toEqual({ at: 4000, decision: 'no_speech' });
     expect(e.heardSpeech).toBe(false);
   });
 
-  it('speech then 1.5 s of silence: stops at end of speech', () => {
+  it('real spoken turn: speech is heard, and 1.5 s of room noise after it ends the turn', () => {
     const e = createEndpointer();
-    const r = feed(e, [...repeat(5, chunk(0)), ...repeat(20, chunk(6000)), ...repeat(30, chunk(0))]);
-    expect(r).toEqual({ at: 4000, decision: 'end_of_speech' });
+    expect(feed(e, trace(SPOKEN_TURN))).toBeNull();
     expect(e.heardSpeech).toBe(true);
+    const r = feed(e, repeat(20, chunk(300)));
+    // The trace already ends with 200 ms of quiet, so 1.3 s more completes the 1.5 s.
+    expect(r).toEqual({ at: 1300, decision: 'end_of_speech' });
+  });
+
+  it('digital silence: stops after 4 s, once', () => {
+    const e = createEndpointer();
+    expect(feed(e, repeat(60, chunk(0)))).toEqual({ at: 4000, decision: 'no_speech' });
+    expect(e.push(chunk(0))).toBeNull();
+  });
+
+  it('speech then 1.5 s of silence ends the turn', () => {
+    const e = createEndpointer();
+    expect(feed(e, [...repeat(10, chunk(300)), ...repeat(20, chunk(3000)), ...repeat(30, chunk(300))])).toEqual({ at: 4500, decision: 'end_of_speech' });
   });
 
   it('long speech never hits the 4 s no-speech stop', () => {
     const e = createEndpointer();
-    expect(feed(e, repeat(80, chunk(6000)))).toBeNull();
+    expect(feed(e, [...repeat(10, chunk(300)), ...repeat(70, chunk(3000))])).toBeNull();
   });
 
-  it('a short pause inside speech does not end the turn', () => {
+  it('a 1 s pause inside speech does not end the turn', () => {
     const e = createEndpointer();
-    expect(feed(e, [...repeat(10, chunk(6000)), ...repeat(10, chunk(0)), ...repeat(10, chunk(6000))])).toBeNull();
+    expect(feed(e, [...repeat(10, chunk(300)), ...repeat(10, chunk(3000)), ...repeat(10, chunk(300)), ...repeat(10, chunk(3000))])).toBeNull();
   });
 
-  it('a 100 ms click is not speech', () => {
+  it('a single loud chunk (a bump) opens the turn on purpose, and 1.5 s of quiet then ends it', () => {
+    // Trade-off: one peak cannot be told from a soft speaker's syllable, and cutting a speaker is the worse error.
     const e = createEndpointer();
-    expect(feed(e, [chunk(20000), ...repeat(45, chunk(0))])).toEqual({ at: 4000, decision: 'no_speech' });
+    expect(feed(e, [...repeat(15, chunk(300)), chunk(4000), ...repeat(30, chunk(300))])).toEqual({ at: 3100, decision: 'end_of_speech' });
   });
 
-  it('steady shop noise above the absolute floor is learned and not taken as speech', () => {
+  it('box noise alone (~900 every other chunk, a 1450 spike now and then, as measured) does not open the turn', () => {
     const e = createEndpointer();
-    expect(feed(e, repeat(45, chunk(0, 200)))).toEqual({ at: 4000, decision: 'no_speech' });
+    const noise = Array.from({ length: 40 }, (_, i) => chunk(i % 5 === 0 ? 1450 : i % 2 === 0 ? 900 : 300));
+    expect(feed(e, [...repeat(10, chunk(300)), ...noise])).toEqual({ at: 4000, decision: 'no_speech' });
+  });
+
+  it('steady shop noise is learned and not taken as speech', () => {
+    const e = createEndpointer();
+    expect(feed(e, repeat(45, chunk(700)))).toEqual({ at: 4000, decision: 'no_speech' });
   });
 
   it('speech over shop noise is still heard and ends the turn', () => {
     const e = createEndpointer();
-    const r = feed(e, [...repeat(3, chunk(0, 200)), ...repeat(15, chunk(1500, 200)), ...repeat(20, chunk(0, 200))]);
-    expect(r).toEqual({ at: 3300, decision: 'end_of_speech' });
+    const r = feed(e, [...repeat(10, chunk(700)), ...repeat(15, chunk(3000)), ...repeat(20, chunk(700))]);
+    expect(r).toEqual({ at: 4000, decision: 'end_of_speech' });
   });
 
-  it('quiet close speech (rms ~200) in a quiet room is heard', () => {
+  it('a user who speaks at once is still heard after the ignored first second', () => {
     const e = createEndpointer();
-    expect(feed(e, [...repeat(3, chunk(0, 10)), ...repeat(15, chunk(280, 10)), ...repeat(20, chunk(0, 10))])?.decision).toBe('end_of_speech');
-  });
-
-  it('a user who speaks at once is still heard (learned floor is capped)', () => {
-    const e = createEndpointer();
-    expect(feed(e, [...repeat(15, chunk(3000)), ...repeat(20, chunk(0))])?.decision).toBe('end_of_speech');
-  });
-
-  it('a DC offset alone is silence', () => {
-    const e = createEndpointer();
-    const dc = new Uint8Array(3200);
-    const v = new DataView(dc.buffer);
-    for (let i = 0; i < 1600; i += 1) v.setInt16(i * 2, 2000, true);
-    expect(rmsOf(dc)).toBe(0);
-    expect(feed(e, repeat(45, dc))?.decision).toBe('no_speech');
+    expect(feed(e, [...repeat(20, chunk(3000)), ...repeat(20, chunk(300))])?.decision).toBe('end_of_speech');
   });
 
   it('reset starts a new turn', () => {

@@ -29,7 +29,8 @@ export type BoxTextKey =
   | 'box.unknownCustomer'
   | 'box.missingKind'
   | 'box.cantSave'
-  | 'box.retryHint';
+  | 'box.retryHint'
+  | 'box.closerHint';
 
 /** Why a box-started draft cannot be confirmed on the box; null means no specific reason. */
 export type DraftIssue = 'customer' | 'amount' | 'ambiguous' | 'notFound' | 'kind';
@@ -56,6 +57,8 @@ export type ControllerEvent =
   | { readonly t: 'button'; readonly press: PressKind }
   | { readonly t: 'audio'; readonly clip: AudioClip }
   | { readonly t: 'audioFailed' }
+  /** The web heard no speech while listening: stop the box and show not-understood, without transcribing. */
+  | { readonly t: 'noSpeech' }
   | { readonly t: 'context' }
   | { readonly t: 'failed' }
   | { readonly t: 'proposed'; readonly issue: DraftIssue | null }
@@ -205,7 +208,8 @@ export function createBoxController(): BoxController {
   }
 
   function notUnderstood(ctx: BoxContext): Effect {
-    return result('error', 'box.notUnderstood', ctx, undefined, 'box.retryHint');
+    // Only here is the mic the likely problem (nothing heard, or nothing usable), so only here: come closer.
+    return result('error', 'box.notUnderstood', ctx, undefined, 'box.closerHint');
   }
 
   function onContext(ctx: BoxContext): Effect[] {
@@ -241,6 +245,9 @@ export function createBoxController(): BoxController {
           return event.press === 'short' ? shortPress(ctx) : longPress(ctx);
         case 'audio':
           return audio(event.clip, ctx);
+        case 'noSpeech':
+          if (phase !== 'listening') return [];
+          return [{ t: 'send', cmd: 'stop' }, notUnderstood(ctx)];
         case 'audioFailed':
           if (phase === 'listening' || phase === 'awaiting_audio') return [notUnderstood(ctx)];
           return [];

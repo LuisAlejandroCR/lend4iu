@@ -6,19 +6,26 @@ import { BYTES_PER_SAMPLE, SAMPLE_RATE } from './audio.js';
 
 export const NO_SPEECH_MS = 4_000;
 export const TRAILING_SILENCE_MS = 1_500;
-/** Speech must last this long to count, so a button click or a bump does not open the turn. */
-export const MIN_SPEECH_MS = 200;
 /**
- * Absolute RMS floor for speech (int16 scale); the learned noise floor can only raise it. With the firmware's
- * INMP441 >> 14 (4x gain), mic self-noise is ~6, a quiet room ~20, a busy shop ~130, close speech ~150-1500.
- * Calibrate on hardware if the box stops too early or too late.
+ * Absolute RMS floor for speech (int16 scale); a noisier room raises it through the learned floor.
+ * Measured on the real box (INMP441 >> 14), 2026-11-23: silence 200-430, speech peaks 2400-4200 with
+ * 200-600 between syllables, and the first ~1 s after the mic opens 500-2450 (start beep and its echo).
  */
-export const MIN_SPEECH_RMS = 120;
+export const MIN_SPEECH_RMS = 1_000;
+/**
+ * One chunk this loud is speech on its own: soft or distant speech peaks at ~2000-2200, while the box's periodic
+ * noise (likely its display animation) stays at 850-1450. Once speech is heard, any chunk above MIN_SPEECH_RMS
+ * keeps the turn open, so a soft speaker is never cut mid-phrase.
+ */
+export const PEAK_SPEECH_RMS = 1_800;
 const NOISE_FACTOR = 2.5;
-/** The first chunks always teach the noise floor (the user rarely speaks in the first 200 ms) ... */
-const LEARN_MS = 200;
-/** ... but never above this, so a user who speaks at once is still heard. */
-const MAX_LEARNED_FLOOR = 300;
+/** The first second is never speech (start beep and echo); it only teaches the noise floor ... */
+export const IGNORE_START_MS = 1_000;
+/** ... capped, so a user who speaks at once is still heard. */
+const MAX_LEARNED_FLOOR = 600;
+/** Speech starts when this many of the last ONSET_WINDOW chunks are loud: syllables come with short dips. */
+const ONSET_VOICED = 3;
+const ONSET_WINDOW = 5;
 
 export type EndpointDecision = 'no_speech' | 'end_of_speech';
 
@@ -51,11 +58,11 @@ export function createEndpointer(opts: { noSpeechMs?: number; trailingSilenceMs?
   const noSpeechMs = opts.noSpeechMs ?? NO_SPEECH_MS;
   const trailingMs = opts.trailingSilenceMs ?? TRAILING_SILENCE_MS;
   let elapsedMs = 0;
-  let voicedMs = 0;
   let silenceMs = 0;
   let heard = false;
   let decided = false;
   let floor: number | null = null;
+  let recent: boolean[] = [];
 
   return {
     get heardSpeech() {
@@ -66,35 +73,37 @@ export function createEndpointer(opts: { noSpeechMs?: number; trailingSilenceMs?
     },
     reset() {
       elapsedMs = 0;
-      voicedMs = 0;
       silenceMs = 0;
       heard = false;
       decided = false;
       floor = null;
+      recent = [];
     },
     push(pcm) {
       if (decided) return null;
       const ms = (Math.floor(pcm.length / BYTES_PER_SAMPLE) * 1000) / SAMPLE_RATE;
       if (ms === 0) return null;
       const rms = rmsOf(pcm);
-      const learning = elapsedMs < LEARN_MS;
-      const voiced = !learning && rms > Math.max(MIN_SPEECH_RMS, (floor ?? 0) * NOISE_FACTOR);
-      // The floor learns the room from the first chunks and then from quiet chunks only, never from the voice.
-      if (learning) {
+      const starting = elapsedMs < IGNORE_START_MS;
+      elapsedMs += ms;
+      if (starting) {
+        // The quietest start chunk is the room; the beep and its echo are louder and never raise the floor.
         const seen = Math.min(rms, MAX_LEARNED_FLOOR);
         floor = floor === null ? seen : Math.min(floor, seen);
-      } else if (!voiced) {
-        floor = floor === null ? rms : floor * 0.8 + rms * 0.2;
+        if (elapsedMs >= noSpeechMs) {
+          decided = true;
+          return 'no_speech';
+        }
+        return null;
       }
-      elapsedMs += ms;
-      if (voiced) {
-        voicedMs += ms;
-        silenceMs = 0;
-        if (voicedMs >= MIN_SPEECH_MS) heard = true;
-      } else {
-        silenceMs += ms;
-        if (!heard) voicedMs = 0;
-      }
+      const keep = Math.max(MIN_SPEECH_RMS, (floor ?? 0) * NOISE_FACTOR);
+      const loud = rms > keep;
+      const peak = rms >= Math.max(PEAK_SPEECH_RMS, keep * 1.8);
+      if (!loud) floor = floor === null ? rms : floor * 0.9 + Math.min(rms, MIN_SPEECH_RMS) * 0.1;
+      recent.push(loud);
+      if (recent.length > ONSET_WINDOW) recent.shift();
+      if (!heard && (peak || recent.filter(Boolean).length >= ONSET_VOICED)) heard = true;
+      silenceMs = loud ? 0 : silenceMs + ms;
       if (!heard && elapsedMs >= noSpeechMs) {
         decided = true;
         return 'no_speech';

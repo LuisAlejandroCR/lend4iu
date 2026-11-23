@@ -49,8 +49,31 @@ describe('listening flow', () => {
     c.handle(short, base);
     c.handle({ t: 'audio', clip }, base);
     const e = c.handle({ t: 'failed' }, base);
-    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' }, body: { key: 'box.retryHint' }, hold: true }]);
+    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' }, body: { key: 'box.closerHint' }, hold: true }]);
     expect(c.phase).toBe('result');
+  });
+});
+
+describe('no speech', () => {
+  it('while listening: stops the box and shows not-understood at once; the late clip is ignored', () => {
+    const c = createBoxController();
+    c.handle(short, base);
+    const e = c.handle({ t: 'noSpeech' }, base);
+    expect(e[0]).toEqual({ t: 'send', cmd: 'stop' });
+    expect(e[1]).toMatchObject({ t: 'show', state: 'error', title: { key: 'box.notUnderstood' }, hold: true });
+    expect(kinds(e)).not.toContain('transcribe');
+    expect(c.phase).toBe('result');
+    expect(c.handle({ t: 'audio', clip }, base)).toEqual([]);
+    expect(c.handle({ t: 'audioFailed' }, base)).toEqual([]);
+    expect(c.handle({ t: 'resultDone' }, base)[0]).toMatchObject({ state: 'idle' });
+  });
+
+  it('outside listening it does nothing', () => {
+    const c = createBoxController();
+    expect(c.handle({ t: 'noSpeech' }, base)).toEqual([]);
+    c.handle(short, base);
+    c.handle(short, base);
+    expect(c.handle({ t: 'noSpeech' }, base)).toEqual([]);
   });
 });
 
@@ -60,7 +83,7 @@ describe('unusable speech', () => {
     c.handle(short, base);
     c.handle({ t: 'audio', clip }, base);
     const e = c.handle({ t: 'failed' }, base);
-    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' }, body: { key: 'box.retryHint' }, hold: true }]);
+    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' }, body: { key: 'box.closerHint' }, hold: true }]);
     expect(JSON.stringify(e)).not.toContain('box.blocked');
   });
 

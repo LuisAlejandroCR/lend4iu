@@ -176,7 +176,7 @@ describe('USB box', () => {
       await screen.findByTestId('customer-row-rosa');
       await speak(box);
       await waitFor(() => expect(box.last?.title).toBe('No te entendí'));
-      expect(box.last?.body).toBe('Aprieta y dilo otra vez');
+      expect(box.last?.body).toBe('Acércate y dilo otra vez');
       await act(async () => { vi.advanceTimersByTime(4_200); });
       expect(box.last?.state).toBe('idle');
     });
@@ -411,12 +411,18 @@ describe('USB box', () => {
       expect(box.last?.state).toBe('listening');
       await act(async () => { for (let seq = 0; seq < 39; seq += 1) box.emit('audioChunk', { seq, pcm: pcmChunk(0) }); });
       expect(box.commands).not.toContain('stop');
+      const before = box.shown.length;
       await act(async () => box.emit('audioChunk', { seq: 39, pcm: pcmChunk(0) }));
       expect(box.commands).toContain('stop');
+      // Straight to not-understood: no "thinking" card in between, since there is nothing to process.
+      expect(box.shown.slice(before).map((s) => s.state)).toEqual(['error']);
+      expect(box.last?.title).toBe('No te entendí');
+      // The clip the box still sends after the stop changes nothing and does not freeze the card.
+      await act(async () => { vi.advanceTimersByTime(1_000); });
       await act(async () => box.emit('audio', clip));
       expect(transcribe).not.toHaveBeenCalled();
       expect(box.last?.title).toBe('No te entendí');
-      await act(async () => { vi.advanceTimersByTime(4_200); });
+      await act(async () => { vi.advanceTimersByTime(3_200); });
       expect(box.last?.state).toBe('idle');
       expect(store.confirmCalls).toHaveLength(0);
     });
