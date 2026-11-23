@@ -31,7 +31,9 @@ constexpr uint32_t SAMPLE_RATE = 16000;
 constexpr size_t CHUNK_SAMPLES = SAMPLE_RATE / 10;
 constexpr uint32_t MAX_CHUNKS = 150;
 constexpr size_t READ_FRAMES = 320;  // 20 ms per I2S read keeps the loop responsive
-constexpr int MIC_SHIFT = 14;        // 24-bit INMP441 sample in 32-bit slot; >>14 gives s16 with 4x gain
+constexpr int MIC_SHIFT = 12;        // 24-bit INMP441 sample in 32-bit slot; /2^12 gives s16 with 16x gain
+constexpr float MIC_HP_HZ = 200.0f;  // high-pass: the box noise floor sits below ~200 Hz, speech above (2026-11-23 traces)
+constexpr int32_t MIC_KNEE = 20000;  // soft limiter: linear below, bends smoothly toward 32767 above (loud voice up close)
 constexpr uint32_t MIC_WARMUP_MS = 100;  // INMP441 output is invalid for ~85 ms after clocks start
 
 // Button
@@ -118,14 +120,44 @@ static void emitChunk() {
   chunkFill = 0;
 }
 
+// 2nd-order Butterworth high-pass (RBJ biquad), state reset per clip. Also removes the INMP441 DC offset.
+static float hpB0, hpB1, hpA1, hpA2, hpX1, hpX2, hpY1, hpY2;
+static bool hpPrimed = false;  // first valid sample seeds the state, so the DC offset does not ring
+
+static void hpReset() {
+  const float w = 2.0f * (float)M_PI * MIC_HP_HZ / SAMPLE_RATE;
+  const float c = cosf(w), al = sinf(w) / sqrtf(2.0f), a0 = 1.0f + al;
+  hpB0 = (1.0f + c) / 2.0f / a0;  // b2 == b0
+  hpB1 = -(1.0f + c) / a0;
+  hpA1 = -2.0f * c / a0;
+  hpA2 = (1.0f - al) / a0;
+  hpX1 = hpX2 = hpY1 = hpY2 = 0;
+  hpPrimed = false;
+}
+
+static inline float hpStep(float x) {
+  if (!hpPrimed) {
+    hpX1 = hpX2 = x;
+    hpPrimed = true;
+  }
+  const float y = hpB0 * (x + hpX2) + hpB1 * hpX1 - hpA1 * hpY1 - hpA2 * hpY2;
+  hpX2 = hpX1;
+  hpX1 = x;
+  hpY2 = hpY1;
+  hpY1 = y;
+  return y;
+}
+
 static void startListening() {
   if (listening) return;
   mic.setPins(PIN_MIC_SCK, PIN_MIC_WS, -1, PIN_MIC_SD);
   if (!mic.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT)) return;
   listening = true;
+  cards.setQuiet(true);  // no animation redraws while recording: display SPI showed up as 850-1450 RMS bursts
   nextSeq = 0;
   chunkFill = 0;
   warmupLeft = (SAMPLE_RATE * MIC_WARMUP_MS) / 1000;
+  hpReset();
   digitalWrite(PIN_LED, HIGH);
 }
 
@@ -134,15 +166,33 @@ static void stopListening() {
   if (!listening) return;
   listening = false;
   mic.end();
+  cards.setQuiet(false);
   digitalWrite(PIN_LED, LOW);
   emitChunk();
   sendAudioEnd(nextSeq == 0 ? 0 : nextSeq - 1);
+}
+
+// Above MIC_KNEE: y = K + e*R/(e+R), e = |x|-K, R = 32767-K. Slope 1 at the knee, never reaches 32767.
+static inline int32_t softLimit(int32_t x) {
+  const int32_t a = x < 0 ? -x : x;
+  if (a <= MIC_KNEE) return x;
+  constexpr int64_t R = 32767 - MIC_KNEE;
+  const int64_t e = a - MIC_KNEE;
+  const int32_t y = MIC_KNEE + (int32_t)((e * R) / (e + R));
+  return x < 0 ? -y : y;
 }
 
 static void serviceMic() {
   if (!listening) return;
   static int32_t raw[READ_FRAMES];
   const size_t got = mic.readBytes((char *)raw, sizeof(raw)) / sizeof(int32_t);
+  // A panel transfer couples into the mic (2026-11-23: 5 000-23 000 RMS bursts): drop this block and the next one.
+  static uint8_t dropBlocks = 0;
+  if (cards.takePushed()) dropBlocks = 2;
+  if (dropBlocks > 0) {
+    dropBlocks--;
+    return;
+  }
   uint64_t energy = 0;  // sum of squares of the samples kept from this block, for the on-screen voice meter
   uint32_t kept = 0;
   for (size_t i = 0; i < got; i++) {
@@ -150,7 +200,7 @@ static void serviceMic() {
       warmupLeft--;
       continue;
     }
-    int32_t s = raw[i] >> MIC_SHIFT;
+    int32_t s = softLimit((int32_t)(hpStep((float)raw[i]) * (1.0f / (1 << MIC_SHIFT))));
     if (s > 32767) s = 32767;
     if (s < -32768) s = -32768;
     chunk[chunkFill++] = (int16_t)s;
