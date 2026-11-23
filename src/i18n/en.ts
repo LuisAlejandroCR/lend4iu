@@ -16,6 +16,7 @@ export const en: Record<MessageKey, string> = {
   voiceTitle: 'Say it. Keep serving.',
   voiceHint: 'Each time you speak, press and hold the button: dictate, correct or confirm by voice.',
   voiceTalk: 'Talk',
+  heardPrefix: 'The box heard:',
   voiceTalkLabel: 'Press and hold to talk',
   voiceHoldHint: 'Hold the button down while you talk.',
   voiceIdle: 'Type, or press and hold the mic and say the credit sale or payment',

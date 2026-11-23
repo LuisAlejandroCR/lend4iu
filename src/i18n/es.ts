@@ -14,6 +14,7 @@ export const es = {
   voiceTitle: 'Dilo y sigue atendiendo.',
   voiceHint: 'Cada vez que hables, mantén apretado el botón: dicta, corrige o confirma con la voz.',
   voiceTalk: 'Hablar',
+  heardPrefix: 'La caja escuchó:',
   voiceTalkLabel: 'Mantén apretado para hablar',
   voiceHoldHint: 'Mantén apretado el botón mientras hablas.',
   voiceIdle: 'Escribe, o mantén apretado el micrófono y di el fiado o el abono',

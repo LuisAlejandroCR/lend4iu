@@ -33,6 +33,8 @@ interface Props {
   onSubmit(): void;
   platform?: VoicePlatform;
   getReview(): VoiceReview | null;
+  /** Notebook customer names, sent as spelling hints with the audio. */
+  customers(): readonly string[];
   propose(text: string, amountOnly: boolean, signal: AbortSignal): Promise<void>;
   cancel(): void;
 }
@@ -122,6 +124,7 @@ export function VoiceControl(props: Props) {
         phase: (value) => { if (live.current?.abort === abort) updatePhase(value); },
         transcript: (value) => { if (!abort.signal.aborted) setTranscript(value); },
         stop: () => { if (live.current?.abort === abort) closeSession(); },
+        customers: () => latest.current.customers(),
       });
       const next: Live = { session, conversation, abort };
       live.current = next;

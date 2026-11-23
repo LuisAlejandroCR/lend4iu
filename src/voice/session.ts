@@ -42,6 +42,8 @@ interface ConversationOptions {
   transcript(text: string): void;
   /** The user asked to stop talking to the app (command "stop"). */
   stop(): void;
+  /** Notebook customer names, sent as spelling hints with the audio. */
+  customers?(): readonly string[];
 }
 
 export interface VoiceConversation {
@@ -79,7 +81,7 @@ export function createVoiceConversation(options: ConversationOptions): VoiceConv
     if (!audio) { await speak(t('voiceHoldHint')); return; }
     if (!extractor.transcribe) throw new Error('voice_not_configured');
     options.phase('thinking');
-    const result = await extractor.transcribe({ audio, lang, book: 'demo', signal });
+    const result = await extractor.transcribe({ audio, lang, book: 'demo', signal, customers: options.customers?.() ?? [] });
     signal.throwIfAborted();
     if (!result.ok) { gate.clear(); throw new Error('transcription_failed'); }
     options.transcript(result.text);

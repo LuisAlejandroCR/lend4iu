@@ -2,6 +2,7 @@
 // editable draft — resolves the customer reference against the ledger and lists the fields the
 // shopkeeper must complete before the draft can be confirmed.
 
+import { nearToken } from './fuzzy.js';
 import { isValidAmount, type Customer, type MovementKind } from './ledger.js';
 
 export const MAX_REF_LENGTH = 60;
@@ -95,7 +96,14 @@ export function resolveCustomer(customers: readonly Customer[], ref: string | un
       const own = normalizeName(c.alias).split(' ');
       return tokens.every((token) => own.includes(token));
     });
-  const pool = exact.length > 0 ? exact : byTokens();
+  // Last resort for transcription typos ("Rossa", "Martha"): every heard word near a word of the alias.
+  const near = () =>
+    customers.filter((c) => {
+      const own = normalizeName(c.alias).split(' ');
+      return tokens.every((token) => own.some((word) => nearToken(token, word)));
+    });
+  let pool = exact.length > 0 ? exact : byTokens();
+  if (pool.length === 0) pool = near();
   if (pool.length === 1) return { status: 'matched', customerId: pool[0]!.id };
   if (pool.length > 1) return { status: 'ambiguous', candidateIds: pool.map((c) => c.id) };
   return { status: 'not_found' };

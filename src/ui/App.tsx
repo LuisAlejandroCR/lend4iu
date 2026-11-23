@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { balanceOf, emptyLedger, type LedgerState, type Movement } from '../ledger/ledger.js';
 import { buildDraft, parseSuggestion } from '../ledger/suggestion.js';
+import { repairSuggestion } from '../ledger/lexicon.js';
 import type { BookId, LedgerStore } from '../storage/types.js';
 import type { DeviceModelStatus, PhraseExtractor } from '../ai/types.js';
 import { makeT, saveLang, type Lang, type MessageKey, type Params } from '../i18n/index.js';
@@ -54,6 +55,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const [voiceEpoch, setVoiceEpoch] = useState(0);
   const [draft, setDraft] = useState<DraftInit | null>(null);
   const [text, setText] = useState('');
+  const [heard, setHeard] = useState<string | null>(null);
   const [proposing, setProposing] = useState(false);
   const [slow, setSlow] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -143,14 +145,17 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     const stale = () => controller.signal.aborted || extractAbort.current !== controller;
     setProposing(true);
     try {
-      const result = await extractor.extract({ text: phrase, lang, book, signal: controller.signal });
+      const customerNames = ledger.customers.map((c) => c.alias);
+      const result = await extractor.extract({ text: phrase, lang, book, signal: controller.signal, customers: customerNames });
       if (stale() || book !== store.book) return 'none';
       if (!result.ok) {
         say(`err_${result.error}`, 'info');
         openManual();
         return 'none';
       }
-      const { suggestion } = parseSuggestion(result.raw);
+      // The model only proposes; explicit verbs and names said in the phrase fill what it left empty.
+      const suggestion = repairSuggestion(parseSuggestion(result.raw).suggestion, phrase, ledger.customers);
+      if (import.meta.env.DEV && book === 'demo') console.debug('[lend4iu] phrase', phrase, '| model', result.raw, '| repaired', suggestion);
       if (rejectEmpty && suggestion.amountCop === undefined && !suggestion.customerRef) {
         setDraft(null);
         say('msgNotUnderstood', 'info');
@@ -220,6 +225,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     extractAbort.current = null;
     setProposing(false);
     setText('');
+    setHeard(null);
     setDraft(null);
     try {
       const next = await openStore(book);
@@ -292,7 +298,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   );
   const pendingMovement = pending?.type === 'reverse' ? pending.target : null;
   const owner = pendingMovement ? ledger.customers.find((c) => c.id === pendingMovement.customerId) : undefined;
-  useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null), narrator, narrationOn: narration });
+  useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null), narrator, narrationOn: narration, customers: ledger.customers.map((c) => c.alias), onHeard: setHeard });
   const statusText = status.key ? t(status.key, status.params) : '';
 
   return (
@@ -337,6 +343,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`} status={aiPill}
           {...(voicePlatform ? { platform: voicePlatform } : {})}
           getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)}
+          customers={() => ledger.customers.map((c) => c.alias)}
           onSubmit={() => void propose()}
           leading={
             <button type="button" class="composer-icon" data-testid="manual-btn" aria-label={t('manual')} title={t('manual')} onClick={manualClick}>
@@ -360,6 +367,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           )}
           extra={
             <>
+              {heard && <p class="voice-transcript" data-testid="box-transcript">{t('heardPrefix')} “{heard}”</p>}
               {proposing && slow && <p class="hint" data-testid="slow-hint">{t('slowHint')}</p>}
               <div class="chips" role="group" aria-label={t('captureExamples')} hidden={!!draft}>
                 {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}

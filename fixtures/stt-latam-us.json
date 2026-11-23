@@ -1,0 +1,37 @@
+{
+  "description": "Noisy transcriptions from Latin American Spanish and US English speakers plus what a weak extraction model returned for them. All names and amounts are fictional. After repairSuggestion, complete cases must match exactly; held cases must still leave the listed fields to the shopkeeper.",
+  "customers": [
+    { "id": "c-rosa-perez", "alias": "Rosa Pérez" },
+    { "id": "c-carlos-diaz", "alias": "Carlos Díaz" },
+    { "id": "c-marta-ruiz", "alias": "Marta Ruiz" },
+    { "id": "c-jairo-leon", "alias": "Jairo León" },
+    { "id": "c-luz-gomez", "alias": "Luz Gómez" }
+  ],
+  "extraCustomersForAmbiguity": [{ "id": "c-rosa-gomez", "alias": "Rosa Gómez" }],
+  "complete": [
+    { "id": "co-01", "lang": "es", "text": "Fiele doce mil a Doña Rosa", "model": { "kind": "unknown", "amountCop": 12000 }, "expected": { "kind": "charge", "customerId": "c-rosa-perez", "amountCop": 12000 } },
+    { "id": "co-02", "lang": "es", "text": "Fíele doce mil a doña Rossa", "model": { "kind": "charge", "customerRef": "Rossa", "amountCop": 12000 }, "expected": { "kind": "charge", "customerId": "c-rosa-perez", "amountCop": 12000 } },
+    { "id": "co-03", "lang": "es", "text": "Doña Rosa abonó cinco lucas", "model": { "kind": "unknown", "amountCop": 5000 }, "expected": { "kind": "payment", "customerId": "c-rosa-perez", "amountCop": 5000 } },
+    { "id": "co-04", "lang": "es", "text": "Rosa no pagó, fíele doce mil", "model": { "kind": "unknown", "customerRef": "Rosa", "amountCop": 12000 }, "expected": { "kind": "charge", "customerId": "c-rosa-perez", "amountCop": 12000 } },
+    { "id": "mx-01", "lang": "es", "text": "Anótele a la cuenta de don Carlos 3.500", "model": { "kind": "unknown", "customerRef": "Carlos", "amountCop": 3500 }, "expected": { "kind": "charge", "customerId": "c-carlos-diaz", "amountCop": 3500 } },
+    { "id": "mx-02", "lang": "es", "text": "Póngaselo a crédito a Marta, quince mil", "model": { "kind": "unknown", "amountCop": 15000 }, "expected": { "kind": "charge", "customerId": "c-marta-ruiz", "amountCop": 15000 } },
+    { "id": "pe-01", "lang": "es", "text": "Martha me dio diez mil", "model": { "kind": "unknown", "customerRef": "Martha", "amountCop": 10000 }, "expected": { "kind": "payment", "customerId": "c-marta-ruiz", "amountCop": 10000 } },
+    { "id": "ar-01", "lang": "es", "text": "Anotámelo en la libreta de Jairo, ocho mil", "model": { "kind": "unknown", "amountCop": 8000 }, "expected": { "kind": "charge", "customerId": "c-jairo-leon", "amountCop": 8000 } },
+    { "id": "cl-01", "lang": "es", "text": "La Luz canceló dos lucas", "model": { "kind": "payment", "customerRef": "Luz", "amountCop": 2000 }, "expected": { "kind": "payment", "customerId": "c-luz-gomez", "amountCop": 2000 } },
+    { "id": "ve-01", "lang": "es", "text": "Cárguele a la señora Luz mil doscientos", "model": { "kind": "unknown", "amountCop": 1200 }, "expected": { "kind": "charge", "customerId": "c-luz-gomez", "amountCop": 1200 } },
+    { "id": "ec-01", "lang": "es", "text": "Jairo depositó cuatro mil quinientos", "model": { "kind": "unknown", "customerRef": "Jairo", "amountCop": 4500 }, "expected": { "kind": "payment", "customerId": "c-jairo-leon", "amountCop": 4500 } },
+    { "id": "us-01", "lang": "en", "text": "Put twelve grand on Rosa's tab", "model": { "kind": "unknown", "amountCop": 12000 }, "expected": { "kind": "charge", "customerId": "c-rosa-perez", "amountCop": 12000 } },
+    { "id": "us-02", "lang": "en", "text": "Rosa paid me back five thousand", "model": { "kind": "unknown", "amountCop": 5000 }, "expected": { "kind": "payment", "customerId": "c-rosa-perez", "amountCop": 5000 } },
+    { "id": "us-03", "lang": "en", "text": "Carlos settled two thousand", "model": { "kind": "unknown", "customerRef": "Carlos", "amountCop": 2000 }, "expected": { "kind": "payment", "customerId": "c-carlos-diaz", "amountCop": 2000 } },
+    { "id": "us-04", "lang": "en", "text": "Charge it to Marta, ten thousand", "model": { "kind": "unknown", "amountCop": 10000 }, "expected": { "kind": "charge", "customerId": "c-marta-ruiz", "amountCop": 10000 } },
+    { "id": "us-05", "lang": "en", "text": "Put it on credit for Mrs. Luz, twelve hundred", "model": { "kind": "charge", "customerRef": "Mrs. Luz", "amountCop": 1200 }, "expected": { "kind": "charge", "customerId": "c-luz-gomez", "amountCop": 1200 } }
+  ],
+  "held": [
+    { "id": "held-01", "lang": "en", "text": "Rosa will pay tomorrow", "model": { "kind": "unknown", "customerRef": "Rosa" }, "expectMissing": ["kind", "amount"] },
+    { "id": "held-02", "lang": "es", "text": "Fíele diez mil a Rosa", "withAmbiguityCustomers": true, "model": { "kind": "charge", "amountCop": 10000 }, "expectMissing": ["customer"] },
+    { "id": "held-03", "lang": "es", "text": "Fíele quince mil", "model": { "kind": "charge", "amountCop": 15000 }, "expectMissing": ["customer"] },
+    { "id": "held-04", "lang": "es", "text": "Rossa abonó cinco mil", "withAmbiguityCustomers": true, "model": { "kind": "payment", "customerRef": "Rossa", "amountCop": 5000 }, "expectMissing": ["customer"] },
+    { "id": "held-05", "lang": "es", "text": "Rosa no pagó nada", "model": { "kind": "unknown", "customerRef": "Rosa" }, "expectMissing": ["kind", "amount"] },
+    { "id": "held-06", "lang": "es", "text": "Fíele doce mil a Rosa y Rosa abonó cinco mil", "model": { "kind": "unknown", "customerRef": "Rosa" }, "expectMissing": ["kind", "amount"] }
+  ]
+}

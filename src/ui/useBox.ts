@@ -28,6 +28,10 @@ interface Args {
   readonly closeDraft: () => void;
   readonly narrator: Narrator;
   readonly narrationOn: boolean;
+  /** Notebook customer names, sent as spelling hints with the audio. */
+  readonly customers: readonly string[];
+  /** What the transcription heard, shown under the composer; null clears it when a new capture starts. */
+  readonly onHeard: (text: string | null) => void;
 }
 
 const SPOKEN_KEYS: Partial<Record<BoxTextKey, MessageKey>> = {
@@ -227,12 +231,14 @@ export function useBox(args: Args): void {
         dispatch({ t: 'failed' });
         return;
       }
-      const result = await a.extractor.transcribe?.({ audio: clip, lang: a.lang, book: a.book, signal: own.signal });
+      a.onHeard(null);
+      const result = await a.extractor.transcribe?.({ audio: clip, lang: a.lang, book: a.book, signal: own.signal, customers: a.customers });
       if (own.signal.aborted) return;
       if (!result || !result.ok || result.text.trim() === '') {
         dispatch({ t: 'failed' });
         return;
       }
+      latest.current.onHeard(result.text.trim());
       await latest.current.proposeSpoken(result.text, false, own.signal);
       // A usable draft already moved the box through the context event; anything else is not understood.
       if (!own.signal.aborted) dispatch({ t: 'failed' });

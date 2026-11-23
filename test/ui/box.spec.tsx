@@ -134,7 +134,10 @@ describe('USB box', () => {
   it('a proposal with neither amount nor customer shows not-understood and leaves no draft open', async () => {
     const store = createMemoryStore({ customers: [rosa] });
     const box = new FakeBox();
-    const ex = extractor({ extract: async () => ({ ok: true, raw: { kind: 'unknown' }, origin: 'in_cloud', latencyMs: 1 }) });
+    const ex = extractor({
+      transcribe: async () => ({ ok: true, text: 'eh, este, un momentico' }),
+      extract: async () => ({ ok: true, raw: { kind: 'unknown' }, origin: 'in_cloud', latencyMs: 1 }),
+    });
     render(<App store={store} extractor={ex} box={box} lang="es" />);
     await screen.findByTestId('customer-row-rosa');
     await act(async () => box.emit('button', { press: 'short' }));
@@ -241,6 +244,24 @@ describe('USB box', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('repairs a noisy box transcription: shows what it heard, sends name hints, fills fiado and Rosa', async () => {
+    const store = createMemoryStore({ customers: [{ id: 'rosa', alias: 'Rosa Pérez' }] });
+    const box = new FakeBox();
+    const transcribe = vi.fn(async (_request: TranscribeRequest) => ({ ok: true as const, text: 'Fiele doce mil a Doña Rosa' }));
+    const extract = vi.fn<PhraseExtractor['extract']>(async () => ({ ok: true, raw: { kind: 'unknown', amountCop: 12000 }, origin: 'in_cloud', latencyMs: 1 }));
+    render(<App store={store} extractor={extractor({ transcribe, extract })} box={box} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    await act(async () => box.emit('button', { press: 'short' }));
+    await act(async () => box.emit('audio', clip));
+    await waitFor(() => expect(box.last?.state).toBe('review'));
+    expect(transcribe.mock.calls[0]![0].customers).toEqual(['Rosa Pérez']);
+    expect(extract.mock.calls[0]![0].customers).toEqual(['Rosa Pérez']);
+    expect(screen.getByTestId('box-transcript').textContent).toBe('La caja escuchó: “Fiele doce mil a Doña Rosa”');
+    expect((screen.getByTestId('draft-kind-charge') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByTestId('draft-customer') as HTMLSelectElement).value).toBe('rosa');
+    expect(norm(box.last?.body)).toContain('Fiado $ 12.000');
   });
 
   it('shows a one-line note when Web Serial is unsupported', async () => {
