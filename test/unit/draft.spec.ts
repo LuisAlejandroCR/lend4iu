@@ -43,6 +43,17 @@ describe('resolveCustomer', () => {
     expect(resolveCustomer(twoRosas, 'Rosa Gómez')).toEqual({ status: 'matched', customerId: 'c-rosa-gomez' });
   });
 
+  it.each(['Rosa', 'doña Rosa', 'Doña Rosa.', 'dona rosa', 'señora Rosa', 'Sra. Rosa', 'srta Rosa', 'Señorita Rosa Pérez', 'Mrs Rosa', 'Miss rosa', 'Pérez'])(
+    'resolves %j to the unique Rosa Pérez ignoring honorifics, accents and case',
+    (ref) => {
+      expect(resolveCustomer(customers, ref)).toEqual({ status: 'matched', customerId: 'c-rosa-perez' });
+    },
+  );
+
+  it.each(['doña Rosa', 'Sra. Rosa', 'rosa'])('keeps %j ambiguous when two customers share the first name', (ref) => {
+    expect(resolveCustomer(twoRosas, ref)).toEqual({ status: 'ambiguous', candidateIds: ['c-rosa-perez', 'c-rosa-gomez'] });
+  });
+
   it('reports missing and not found', () => {
     expect(resolveCustomer(customers, undefined)).toEqual({ status: 'missing' });
     expect(resolveCustomer(customers, 'doña')).toEqual({ status: 'missing' });

@@ -62,7 +62,9 @@ export function parseSuggestion(raw: unknown): ParsedSuggestion {
   };
 }
 
-const HONORIFICS = new Set(['dona', 'don', 'senora', 'senor', 'sra', 'sr', 'la', 'el', 'mrs', 'mr', 'ms', 'miss']);
+const HONORIFICS = new Set([
+  'dona', 'don', 'senora', 'senor', 'senorita', 'sra', 'sr', 'srta', 'la', 'el', 'mrs', 'mr', 'ms', 'miss',
+]);
 
 export function normalizeName(value: string): string {
   return value
@@ -87,7 +89,13 @@ export function resolveCustomer(customers: readonly Customer[], ref: string | un
   if (wanted.length === 0) return { status: 'missing' };
 
   const exact = customers.filter((c) => normalizeName(c.alias) === wanted);
-  const pool = exact.length > 0 ? exact : customers.filter((c) => normalizeName(c.alias).split(' ')[0] === wanted);
+  const tokens = wanted.split(' ');
+  const byTokens = () =>
+    customers.filter((c) => {
+      const own = normalizeName(c.alias).split(' ');
+      return tokens.every((token) => own.includes(token));
+    });
+  const pool = exact.length > 0 ? exact : byTokens();
   if (pool.length === 1) return { status: 'matched', customerId: pool[0]!.id };
   if (pool.length > 1) return { status: 'ambiguous', candidateIds: pool.map((c) => c.id) };
   return { status: 'not_found' };

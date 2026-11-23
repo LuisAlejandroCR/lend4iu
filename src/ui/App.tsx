@@ -14,6 +14,9 @@ import { MAX_PHRASE_LENGTH } from '../ai/prompt.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { ReviewForm, type DraftInit, type StatusTone } from './ReviewForm.js';
 import { VoiceControl } from './VoiceControl.js';
+import { BoxPanel, type BoxLike } from './BoxPanel.js';
+import { useBox } from './useBox.js';
+import { BoxConnection } from '../device/box.js';
 import type { VoicePlatform, VoiceReview } from '../voice/types.js';
 
 export interface AppProps {
@@ -24,12 +27,17 @@ export interface AppProps {
   readonly openStore?: (book: BookId) => Promise<LedgerStore>;
   readonly newId?: () => string;
   readonly voicePlatform?: VoicePlatform;
+  /** Optional USB box; defaults to a real Web Serial connection (unsupported outside desktop Chrome). */
+  readonly box?: BoxLike;
 }
 
 
 type Pending = { readonly type: 'reverse'; readonly target: Movement } | { readonly type: 'reset' } | null;
 
-export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform }: AppProps) {
+export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp }: AppProps) {
+  const [box] = useState<BoxLike>(() => boxProp ?? new BoxConnection());
+  const [boxStatus, setBoxStatus] = useState<string>(box.status);
+  const [reviewSig, setReviewSig] = useState<string | null>(null);
   const [store, setStore] = useState(initialStore);
   const [lang, setLang] = useState<Lang>(initialLang);
   const [ledger, setLedger] = useState<LedgerState>(emptyLedger);
@@ -46,8 +54,10 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const extractAbort = useRef<AbortController | null>(null);
   const reversalIds = useRef(new Map<string, string>());
   const voiceReview = useRef<VoiceReview | null>(null);
-  const receiveVoiceReview = useCallback((review: VoiceReview | null) => { voiceReview.current = review; }, []);
+  const receiveVoiceReview = useCallback((next: VoiceReview | null) => { voiceReview.current = next; queueMicrotask(() => setReviewSig(voiceReview.current?.fingerprint ?? null)); }, []);
   const t = makeT(lang);
+
+  useEffect(() => box.on('status', setBoxStatus), [box]);
 
   useEffect(() => {
     setSlow(false);
@@ -106,14 +116,14 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     openManual();
   }
 
-  async function propose(override?: string, signal?: AbortSignal) {
+  async function propose(override?: string, signal?: AbortSignal, rejectEmpty = false): Promise<'proposed' | 'unusable' | 'none'> {
     const phrase = (override ?? text).trim();
-    if (signal?.aborted) return;
-    if (!phrase || proposing) return;
+    if (signal?.aborted) return 'none';
+    if (!phrase || proposing) return 'none';
     if (!extractor.configured) {
       say('msgNotConfigured', 'info');
       openManual();
-      return;
+      return 'none';
     }
     const book = store.book;
     const controller = new AbortController();
@@ -125,13 +135,18 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     setProposing(true);
     try {
       const result = await extractor.extract({ text: phrase, lang, book, signal: controller.signal });
-      if (stale() || book !== store.book) return;
+      if (stale() || book !== store.book) return 'none';
       if (!result.ok) {
         say(`err_${result.error}`, 'info');
         openManual();
-        return;
+        return 'none';
       }
       const { suggestion } = parseSuggestion(result.raw);
+      if (rejectEmpty && suggestion.amountCop === undefined && !suggestion.customerRef) {
+        setDraft(null);
+        say('msgNotUnderstood', 'info');
+        return 'unusable';
+      }
       const built = buildDraft(newId(), suggestion, ledger.customers);
       const matched = built.customer.status === 'matched' ? built.customer.customerId : '';
       const notFoundRef = built.customer.status === 'not_found' ? suggestion.customerRef : undefined;
@@ -147,10 +162,12 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       if (built.customer.status === 'ambiguous') say('msgAmbiguous', 'info');
       else if (notFoundRef) say('msgNotFound', 'info', { name: notFoundRef });
       else say('msgProposed', 'info');
+      return 'proposed';
     } catch {
-      if (stale()) return;
+      if (stale()) return 'none';
       say('err_unknown', 'info');
       openManual();
+      return 'none';
     } finally {
       signal?.removeEventListener('abort', abort);
       if (extractAbort.current === controller) {
@@ -160,19 +177,20 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     }
   }
 
-  async function proposeSpoken(phrase: string, amountOnly: boolean, signal: AbortSignal) {
+  async function proposeSpoken(phrase: string, amountOnly: boolean, signal: AbortSignal): Promise<'proposed' | 'unusable' | 'none'> {
     let entry = phrase;
     if (amountOnly) {
       const review = voiceReview.current;
-      if (!review) return;
+      if (!review) return 'none';
       entry = lang === 'es'
         ? `${review.kind === 'charge' ? 'Fíele' : 'Abono de'} ${phrase} a ${review.customer}`
         : `${review.kind === 'charge' ? 'Put on tab' : 'Payment'} ${phrase} for ${review.customer}`;
     }
     setText(entry);
-    await propose(entry, signal);
+    const outcome = await propose(entry, signal, !amountOnly);
     // Let the draft render and publish its current, validated confirmation callback.
     await new Promise((resolve) => setTimeout(resolve, 0));
+    return outcome;
   }
 
   function toggleLang() {
@@ -243,6 +261,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const canPrepare = extractor.configured && online && device === 'downloadable';
   const pendingMovement = pending?.type === 'reverse' ? pending.target : null;
   const owner = pendingMovement ? ledger.customers.find((c) => c.id === pendingMovement.customerId) : undefined;
+  useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null) });
   const statusText = status.key ? t(status.key, status.params) : '';
 
   return (
@@ -286,7 +305,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
 
         <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
           {...(voicePlatform ? { platform: voicePlatform } : {})}
-          getReview={() => voiceReview.current} propose={proposeSpoken} cancel={() => setDraft(null)} />
+          getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
 
         <ErrorBoundary message={t('renderError')}>
         {draft && <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
@@ -333,6 +352,8 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
             </span>
           )}
         </div>
+
+        <BoxPanel box={box} t={t} />
 
         <ErrorBoundary message={t('renderError')}>
         {openId ? (
