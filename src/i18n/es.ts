@@ -16,7 +16,7 @@ export const es = {
   voiceTalk: 'Hablar',
   voiceTalkLabel: 'Mantén apretado para hablar',
   voiceHoldHint: 'Mantén apretado el botón mientras hablas.',
-  voiceIdle: 'Mantén apretado «Hablar» y di el fiado o el abono',
+  voiceIdle: 'Escribe, o mantén apretado el micrófono y di el fiado o el abono',
   voicePhase_starting: 'Preparando el micrófono…',
   voicePhase_listening: 'Te escucho… suelta para enviar',
   voicePhase_thinking: 'Entendiendo lo que dijiste…',

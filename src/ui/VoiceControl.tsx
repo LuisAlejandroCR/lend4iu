@@ -1,5 +1,5 @@
-// VoiceControl.tsx: push-to-talk card — status column (voice phase plus the AI status pill) and the "Hablar" button.
-// Holds the mic session between presses and delegates each utterance to the voice conversation.
+// VoiceControl.tsx: chat-style composer — [+ manual] [text field] [hold-to-talk mic | send arrow once text is typed],
+// with the voice phase and AI status pill under it. Holds the mic session between presses and delegates each utterance.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PhraseExtractor } from '../ai/types.js';
@@ -22,6 +22,15 @@ interface Props {
   contextKey: string;
   /** Rendered in the status column under the phase text (the model/origin pill). */
   status: ComponentChildren;
+  /** Left icon of the bar (manual entry). */
+  leading: ComponentChildren;
+  /** The text field (label + input). */
+  field: ComponentChildren;
+  /** Send button shown instead of the mic while the field has text; null shows the mic. */
+  send: ComponentChildren | null;
+  /** Hints, chips and slow notice under the status line. */
+  extra?: ComponentChildren;
+  onSubmit(): void;
   platform?: VoicePlatform;
   getReview(): VoiceReview | null;
   propose(text: string, amountOnly: boolean, signal: AbortSignal): Promise<void>;
@@ -42,7 +51,6 @@ interface Live {
 }
 
 const PRESS_KEYS = [' ', 'Spacebar', 'Enter'];
-const BARS: ReadonlyArray<readonly [number, number]> = [[2, 8], [6.5, 14], [11, 20], [15.5, 14], [20, 8]];
 
 export function VoiceControl(props: Props) {
   const platform = props.platform ?? browserVoice;
@@ -225,27 +233,32 @@ export function VoiceControl(props: Props) {
       window.removeEventListener('blur', away);
       document.removeEventListener('visibilitychange', hidden);
     };
-  }, [!!reason]);
+  }, [!!reason, props.send === null]);
 
   const recording = held && phase === 'listening';
+  const mic = (
+    <button type="button" ref={button} class={`composer-icon voice-talk${recording ? ' recording' : ''}`} data-testid="voice-talk"
+      aria-label={props.t('voiceTalkLabel')} title={props.t('voiceTalkLabel')} aria-pressed={held} disabled={!!reason}>
+      <svg class="talk-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+      </svg>
+    </button>
+  );
   return (
-    <section class={`card voice-control${props.compact ? ' compact' : ''}`} aria-labelledby="voice-title">
-      <div class="voice-heading"><h2 id="voice-title">{props.t('voiceTitle')}</h2><p class="hint">{props.t('voiceHint')}</p></div>
-      <div class="voice-row">
-        <div class="voice-status">
-          <p class="voice-phase" data-testid="voice-phase" role="status" aria-live="polite">{phase ? props.t(`voicePhase_${phase}`) : props.t('voiceIdle')}</p>
-          {props.status}
-        </div>
-        <button type="button" ref={button} class={`voice-talk${recording ? ' recording' : ''}`} data-testid="voice-talk"
-          aria-label={props.t('voiceTalkLabel')} aria-pressed={held} disabled={!!reason}>
-          <svg class="talk-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-            {BARS.map(([x, h]) => <rect key={x} x={x} y={(24 - h) / 2} width="2.5" height={h} rx="1.25" />)}
-          </svg>
-          <span>{props.t('voiceTalk')}</span>
-        </button>
+    <section class={`card voice-control${props.compact ? ' compact' : ''}`} aria-label={props.t('voiceTitle')}>
+      <form class="composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
+        {props.leading}
+        {props.field}
+        {props.send ?? mic}
+      </form>
+      <div class="voice-status">
+        <p class="voice-phase" data-testid="voice-phase" role="status" aria-live="polite">{phase ? props.t(`voicePhase_${phase}`) : props.t('voiceIdle')}</p>
+        {props.status}
       </div>
       {transcript && <p class="voice-transcript" data-testid="voice-transcript">“{transcript}”</p>}
       {error && <p role="alert" class="warn" data-testid="voice-error">{props.t('voiceFailure')}</p>}
+      {props.extra}
       <p class="hint voice-disclosure">{reason ?? props.t('voiceDemoNotice')}</p>
     </section>
   );

@@ -195,7 +195,6 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         ? `${review.kind === 'charge' ? 'Fíele' : 'Abono de'} ${phrase} a ${review.customer}`
         : `${review.kind === 'charge' ? 'Put on tab' : 'Payment'} ${phrase} for ${review.customer}`;
     }
-    setText(entry);
     const outcome = await propose(entry, signal, !amountOnly);
     // Let the draft render and publish its current, validated confirmation callback.
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -337,33 +336,43 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
 
         <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`} status={aiPill}
           {...(voicePlatform ? { platform: voicePlatform } : {})}
-          getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
+          getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)}
+          onSubmit={() => void propose()}
+          leading={
+            <button type="button" class="composer-icon" data-testid="manual-btn" aria-label={t('manual')} title={t('manual')} onClick={manualClick}>
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+              <span class="sr-only">{t('manual')}</span>
+            </button>
+          }
+          field={
+            <>
+              <label for="capture-input" class="sr-only">{t('captureLabel')}</label>
+              <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input" placeholder={t('captureLabel')}
+                value={text} maxLength={MAX_PHRASE_LENGTH} aria-describedby="capture-notice" onInput={(event) => setText(event.currentTarget.value)} />
+            </>
+          }
+          send={text.trim() === '' ? null : (
+            <button type="submit" class="composer-icon composer-send" data-testid="propose-btn" disabled={proposing} aria-busy={proposing}
+              aria-label={proposing ? t('reading') : t('propose')} title={t('propose')}>
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+              <span class="sr-only">{proposing ? t('reading') : t('propose')}</span>
+            </button>
+          )}
+          extra={
+            <>
+              {proposing && slow && <p class="hint" data-testid="slow-hint">{t('slowHint')}</p>}
+              <div class="chips" role="group" aria-label={t('captureExamples')} hidden={!!draft}>
+                {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
+              </div>
+              <p class="hint" id="capture-notice" data-testid="capture-notice" hidden={!!draft}>{isDemo ? t('demoNotice') : t('privateNotice')}</p>
+            </>
+          } />
 
         <ErrorBoundary message={t('renderError')}>
         {draft && <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
           onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />}
         </ErrorBoundary>
 
-        <details class="capture-shell" data-testid="capture-shell" open={!draft && !openId}>
-        <summary hidden={!draft && !openId}>{t('captureAlternative')}</summary>
-        <section class="card capture" aria-labelledby="capture-title">
-          <h2 id="capture-title">{t('captureTitle')}</h2>
-          <form onSubmit={(event) => { event.preventDefault(); void propose(); }}>
-            <label for="capture-input">{t('captureLabel')}</label>
-            <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input"
-              value={text} maxLength={MAX_PHRASE_LENGTH} aria-describedby="capture-notice" onInput={(event) => setText(event.currentTarget.value)} />
-            <p class="hint" id="capture-notice" data-testid="capture-notice">{isDemo ? t('demoNotice') : t('privateNotice')}</p>
-            <div class="chips" role="group" aria-label={t('captureExamples')}>
-              {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
-            </div>
-            <div class="row">
-              <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>{proposing ? t('reading') : t('propose')}</button>
-              <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>{t('manual')}</button>
-            </div>
-            {proposing && slow && <p class="hint" data-testid="slow-hint">{t('slowHint')}</p>}
-          </form>
-        </section>
-        </details>
 
         <BoxPanel box={box} t={t} narration={narration} onNarration={changeNarration} />
 

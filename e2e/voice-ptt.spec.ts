@@ -1,21 +1,37 @@
-// voice-ptt.spec.ts: e2e for the push-to-talk button layout — tap target, accessible name, same row as the AI status pill.
-// Distinct from a11y-mobile.spec.ts (general a11y and the numbered screenshots 01-04); writes 05-talk-button screenshots.
+// voice-ptt.spec.ts: e2e for the chat-style composer — [+] [text] [mic], the mic swaps to a send arrow while typing.
+// Distinct from a11y-mobile.spec.ts (general a11y and the numbered screenshots 01-04); writes 05-composer screenshots.
 import { test, expect, open, noHorizontalScroll } from './helpers';
 
-test('talk button is a large labelled target on the same row as the AI status', async ({ page }, info) => {
+test('composer bar holds manual entry, the text field and a labelled mic that becomes send while typing', async ({ page }, info) => {
   const tag = info.project.name === 'desktop' ? '' : '-mobile';
   await open(page);
+  const input = page.getByTestId('capture-input');
   const talk = page.getByTestId('voice-talk');
+  const plus = page.getByTestId('manual-btn');
   await expect(talk).toBeVisible();
   await expect(talk).toHaveAttribute('aria-label', /.+/);
   await expect(talk).toHaveAttribute('aria-pressed', 'false');
-  await expect(talk).toHaveText('Hablar');
   const talkBox = (await talk.boundingBox())!;
-  expect(talkBox.height).toBeGreaterThanOrEqual(56);
-  expect(talkBox.width).toBeGreaterThanOrEqual(56);
-  const pillBox = (await page.getByTestId('ai-status').boundingBox())!;
-  expect(talkBox.y).toBeLessThan(pillBox.y + pillBox.height);
-  expect(pillBox.y).toBeLessThan(talkBox.y + talkBox.height);
+  const inputBox = (await input.boundingBox())!;
+  const plusBox = (await plus.boundingBox())!;
+  expect(talkBox.height).toBeGreaterThanOrEqual(48);
+  expect(talkBox.width).toBeGreaterThanOrEqual(48);
+  expect(plusBox.height).toBeGreaterThanOrEqual(48);
+  for (const box of [talkBox, plusBox]) {
+    expect(box.y).toBeLessThan(inputBox.y + inputBox.height);
+    expect(inputBox.y).toBeLessThan(box.y + box.height);
+  }
+  expect(plusBox.x).toBeLessThan(inputBox.x);
+  expect(talkBox.x).toBeGreaterThan(inputBox.x);
   expect(await noHorizontalScroll(page)).toBe(true);
-  await page.screenshot({ path: `e2e/screenshots/05-talk-button${tag}.png`, fullPage: true });
+  await page.screenshot({ path: `e2e/screenshots/05-composer${tag}.png`, fullPage: true });
+
+  await input.fill('Fíele doce mil a doña Rosa');
+  await expect(talk).toHaveCount(0);
+  const send = page.getByTestId('propose-btn');
+  await expect(send).toBeVisible();
+  await expect(send).toHaveAttribute('aria-label', 'Proponer');
+  await page.screenshot({ path: `e2e/screenshots/05-composer-typing${tag}.png`, fullPage: true });
+  await input.fill('');
+  await expect(talk).toBeVisible();
 });

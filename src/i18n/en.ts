@@ -18,7 +18,7 @@ export const en: Record<MessageKey, string> = {
   voiceTalk: 'Talk',
   voiceTalkLabel: 'Press and hold to talk',
   voiceHoldHint: 'Hold the button down while you talk.',
-  voiceIdle: 'Press and hold “Talk” and say the credit sale or payment',
+  voiceIdle: 'Type, or press and hold the mic and say the credit sale or payment',
   voicePhase_starting: 'Preparing the microphone…',
   voicePhase_listening: 'Listening… release to send',
   voicePhase_thinking: 'Understanding what you said…',

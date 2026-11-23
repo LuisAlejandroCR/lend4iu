@@ -14,7 +14,7 @@ afterEach(() => {
 const rosa = { id: 'rosa', alias: 'Rosa' };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const HOLD_MS = 340;
-const SETTLED = /Esperando tu confirmación|Mantén apretado «Hablar»|Waiting for your confirmation|Press and hold “Talk”/;
+const SETTLED = /Esperando tu confirmación|mantén apretado el micrófono|Waiting for your confirmation|press and hold the mic/;
 
 function harness(words: string[]) {
   let turn = 0;
@@ -212,23 +212,36 @@ describe('push-to-talk notebook', () => {
   });
 });
 
-describe('talk button layout contract', () => {
-  it('has a label, a visible word and the AI status pill in the same row', async () => {
+describe('composer bar contract', () => {
+  it('puts manual entry, the text field and the mic in one bar, with the AI status pill under it', async () => {
     const h = harness([]);
     await mount(h);
     expect(talk().getAttribute('aria-label')).toBe('Mantén apretado para hablar');
-    expect(talk().textContent).toBe('Hablar');
     expect(talk().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    const row = screen.getByTestId('ai-status').closest('.voice-row')!;
-    expect(row.contains(talk())).toBe(true);
-    expect(row.contains(screen.getByTestId('voice-phase'))).toBe(true);
+    const bar = talk().closest('.composer')!;
+    expect(bar.contains(screen.getByTestId('capture-input'))).toBe(true);
+    expect(bar.contains(screen.getByTestId('manual-btn'))).toBe(true);
+    const card = bar.closest('.voice-control')!;
+    expect(card.contains(screen.getByTestId('ai-status'))).toBe(true);
+    expect(card.contains(screen.getByTestId('voice-phase'))).toBe(true);
     expect(document.querySelector('.model-status')).toBeNull();
+  });
+
+  it('swaps the mic for the send arrow while text is typed, and back when cleared', async () => {
+    const h = harness([]);
+    await mount(h);
+    expect(screen.queryByTestId('propose-btn')).toBeNull();
+    fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a Rosa' } });
+    expect(screen.queryByTestId('voice-talk')).toBeNull();
+    expect(screen.getByTestId('propose-btn').getAttribute('aria-label')).toBe('Proponer');
+    fireEvent.input(screen.getByTestId('capture-input'), { target: { value: '  ' } });
+    expect(screen.queryByTestId('propose-btn')).toBeNull();
+    expect(talk()).toBeTruthy();
   });
 
   it('is English when the language is English', async () => {
     const h = harness([]);
     await mount(h, { lang: 'en' });
-    expect(talk().textContent).toBe('Talk');
     expect(talk().getAttribute('aria-label')).toBe('Press and hold to talk');
   });
 });
