@@ -1,5 +1,5 @@
-// cards.h: state cards with one copper ink trace that morphs between the eight lend4iu box states.
-// Static text and amounts stay in PSRAM; motion uses a 176x64 sprite at most every 40 ms.
+// cards.h: state cards with an always-living copper trace and framed review/balance amounts.
+// Static text and amounts stay in PSRAM; continuous motion uses a 176x64 sprite every 40 ms at most.
 // Listening sends the static frame in bands to leave time for microphone capture.
 #pragma once
 #include <Arduino.h>
@@ -138,6 +138,15 @@ class Cards {
     asciiFold(body, tmp, sizeof(tmp));
     strlcpy(body, tmp, sizeof(body));
 #endif
+    char amount[24] = "";
+    char hint[sizeof(body)] = "";
+    bool framedAmount = false;
+    if (state == BoxState::Review) {
+      splitReviewHint(body, hint, sizeof(hint));
+      framedAmount = takeAmount(body, amount, sizeof(amount));
+    } else if (state == BoxState::Saved) {
+      framedAmount = takeAmount(title, amount, sizeof(amount));
+    }
     state_ = state;
     pal_ = pal;
     bg_ = rgb(pal.bg);
@@ -165,25 +174,14 @@ class Cards {
     const int traceY = h_ - HINT_H - TRACE_H - 8;
     const int bottom = traceY - 8;
 
-    // The complete amount is visible before confirmation; only the ink trace moves.
-    char amount[24];
-    amount[0] = 0;
-    if (state == BoxState::Review && extractAmount(body, amount, sizeof(amount))) {
-      const lgfx::U8g2font *big = &lgfx::fonts::lgfxJapanGothic_40;
-      canvas_.setFont(big);
-      if (canvas_.textWidth(amount) > w_ - 2 * MARGIN) {
-        big = &lgfx::fonts::lgfxJapanGothic_32;
-        canvas_.setFont(big);
-      }
-      amountFont_ = big;
-      const int ah = canvas_.fontHeight();
-      drawAmountStatic(amount, top);
-      top += ah + 6;
+    if (framedAmount) {
+      drawAmountWindow(amount, top);
+      top += AMOUNT_H + 8;
     }
 
     drawWrapped(body, top, bottom);
 
-    if (state == BoxState::Review) drawHintStrip();
+    if (hint[0]) drawHintStrip(hint);
     moving_ = setRegion((w_ - TRACE_W) / 2, traceY, TRACE_W, TRACE_H);
 
     const uint32_t now = millis();
@@ -230,6 +228,7 @@ class Cards {
   static constexpr int TRACE_W = 176;
   static constexpr int TRACE_H = 64;
   static constexpr int TRACE_POINTS = 49;
+  static constexpr int AMOUNT_H = 64;
   static_assert(TRACE_W * TRACE_H * 2 <= 24 * 1024, "Trace push exceeds the microphone drawing budget");
   static_assert(240 * BAND_ROWS * 2 <= 24 * 1024, "Static band exceeds the microphone drawing budget");
 
@@ -251,7 +250,6 @@ class Cards {
   int rx_ = 0, ry_ = 0, rw_ = 0, rh_ = 0;  // motion region on screen (and size of part_)
   uint8_t peak_ = 0;
   float lvl_ = 0;
-  const lgfx::U8g2font *amountFont_ = &lgfx::fonts::lgfxJapanGothic_40;
 
   const lgfx::swap565_t *bufRow(int row) { return (const lgfx::swap565_t *)canvas_.getBuffer() + (size_t)row * w_; }
 
@@ -281,32 +279,37 @@ class Cards {
     return 1.0f - u * u * u;
   }
 
-  void drawAmountStatic(const char *amount, int y) {
-    canvas_.setFont(amountFont_);
-    canvas_.setTextDatum(lgfx::top_center);
-    canvas_.setTextColor(rgb(pal_.accent), bg_);
-    canvas_.drawString(amount, w_ / 2, y);
+  void drawAmountWindow(const char *amount, int y) {
+    const int width = w_ - 2 * MARGIN;
+    canvas_.fillRoundRect(MARGIN, y, width, AMOUNT_H, 10, rgb(mixRgb(pal_.bg, pal_.accent, 100)));
+    canvas_.fillRoundRect(MARGIN + 1, y + 1, width - 2, AMOUNT_H - 2, 9, rgb(mixRgb(pal_.bg, pal_.accent, 14)));
+    const lgfx::U8g2font *fonts[] = {&lgfx::fonts::lgfxJapanGothic_40, &lgfx::fonts::lgfxJapanGothic_32,
+                                    &lgfx::fonts::lgfxJapanGothic_28, &lgfx::fonts::lgfxJapanGothic_24,
+                                    &lgfx::fonts::lgfxJapanGothic_20};
+    for (const auto *font : fonts) {
+      canvas_.setFont(font);
+      if (canvas_.textWidth(amount) <= width - 16) break;
+    }
+    canvas_.setTextDatum(lgfx::middle_center);
+    canvas_.setTextColor(rgb(pal_.accent));
+    canvas_.drawString(amount, w_ / 2, y + AMOUNT_H / 2);
     canvas_.setTextColor(rgb(pal_.fg), bg_);
   }
 
-  // Review: "corto" (short press) and "largo" (long press) button glyphs in the bottom strip.
-  void drawHintStrip() {
+  void drawHintStrip(const char *hint) {
+    char first[BODY_MAX_CP * 4 + 1];
+    strlcpy(first, hint, sizeof(first));
+    char *second = strstr(first, ". ");
+    if (!second) return;
+    *second = 0;
+    second += 2;
+    const size_t len = strlen(second);
+    if (len && second[len - 1] == '.') second[len - 1] = 0;
     canvas_.setFont(&lgfx::fonts::lgfxJapanGothic_20);
-    const int pillS = 22, pillL = 44, pillH = 14, gap = 6, between = 14;
-    const int t1 = canvas_.textWidth("corto"), t2 = canvas_.textWidth("largo");
-    const int total = pillS + gap + t1 + between + pillL + gap + t2;
-    int x = (w_ - total) / 2;
-    const int cy = h_ - HINT_H / 2 - 2;
-    canvas_.setTextDatum(lgfx::middle_left);
+    canvas_.setTextDatum(lgfx::middle_center);
     canvas_.setTextColor(rgb(pal_.fg), bg_);
-    canvas_.fillRoundRect(x, cy - pillH / 2, pillS, pillH, pillH / 2, rgb(pal_.accent));
-    x += pillS + gap;
-    canvas_.drawString("corto", x, cy);
-    x += t1 + between;
-    canvas_.fillRoundRect(x, cy - pillH / 2, pillL, pillH, pillH / 2, rgb(pal_.accent));
-    x += pillL + gap;
-    canvas_.drawString("largo", x, cy);
-    canvas_.setTextDatum(lgfx::top_center);
+    canvas_.drawString(first, w_ / 4, h_ - HINT_H / 2 - 2);
+    canvas_.drawString(second, w_ * 3 / 4, h_ - HINT_H / 2 - 2);
   }
 
   TracePoint tracePoint(float u, float seconds, uint32_t elapsed) const {
@@ -318,7 +321,7 @@ class Cards {
         p.y += envelope * (3.0f + sinf(seconds * 1.7f)) * sinf(u * pi * 2.0f - seconds * 0.7f);
         break;
       case BoxState::Listening:
-        p.y += envelope * 20.0f * lvl_ * (sinf(u * 19.0f - seconds * 6.0f)
+        p.y += envelope * (2.0f + 18.0f * lvl_) * (sinf(u * 19.0f - seconds * 6.0f)
                                              + 0.3f * sinf(u * 37.0f + seconds * 4.0f));
         break;
       case BoxState::Thinking: {
@@ -328,22 +331,28 @@ class Cards {
         break;
       }
       case BoxState::Review:
-        p.y = 40.0f + envelope * 2.0f;
-        break;
-      case BoxState::Saving:
-        p.x = 88.0f + (p.x - 88.0f) * (0.45f + 0.15f * sinf(seconds * 3.0f));
-        p.y += envelope * 4.0f * sinf(u * 9.0f - seconds * 5.0f);
-        break;
       case BoxState::Saved: {
+        const float a = u * pi * 2.0f;
         const float entry = elapsed >= 650 ? 1.0f : (float)elapsed / 650.0f;
-        p.y = 40.0f + envelope * 2.0f - sinf(pi * entry) * envelope * 8.0f;
+        const float bloom = state_ == BoxState::Saved ? sinf(pi * entry) * 5.0f : 0.0f;
+        const float rx = 48.0f + 3.0f * sinf(seconds * 1.2f) + bloom;
+        const float ry = 16.0f + 2.0f * sinf(seconds * 1.7f);
+        p.x = 88.0f + rx * cosf(a) + 4.0f * sinf(2.0f * a + seconds * 0.65f);
+        p.y = 32.0f + ry * sinf(a) + 2.0f * sinf(3.0f * a - seconds * 0.8f);
+        break;
+      }
+      case BoxState::Saving: {
+        const float a = u * pi * 2.0f;
+        p.x = 88.0f + 38.0f * cosf(a) + 5.0f * sinf(2.0f * a + seconds * 2.0f);
+        p.y = 32.0f + 14.0f * sinf(a) + 4.0f * sinf(3.0f * a - seconds * 1.8f);
         break;
       }
       case BoxState::Warn:
         p.x += u > 0.5f ? 5.0f : -5.0f;
+        p.y += envelope * 3.0f * sinf(u * 8.0f - seconds * 0.6f);
         break;
       case BoxState::Error:
-        p.y += envelope * 6.0f * sinf(u * 11.0f);
+        p.y += envelope * (4.0f + 1.5f * sinf(seconds * 0.7f)) * sinf(u * 11.0f - seconds * 0.5f);
         break;
     }
     return p;
@@ -374,8 +383,24 @@ class Cards {
       }
     }
     flush();
-    if (t >= 650 && (state_ == BoxState::Review || state_ == BoxState::Saved
-                    || state_ == BoxState::Warn || state_ == BoxState::Error)) moving_ = false;
+  }
+
+  static void splitReviewHint(char *body, char *hint, size_t hintSize) {
+    char *suffix = strstr(body, ". Corto:");
+    if (!suffix) suffix = strstr(body, ". Short:");
+    if (!suffix || !strstr(suffix + 2, ". ")) return;
+    strlcpy(hint, suffix + 2, hintSize);
+    *suffix = 0;
+  }
+
+  static bool takeAmount(char *text, char *amount, size_t amountSize) {
+    if (!extractAmount(text, amount, amountSize)) return false;
+    char *start = strstr(text, amount);
+    if (!start) return false;
+    memmove(start, start + strlen(amount), strlen(start + strlen(amount)) + 1);
+    size_t len = strlen(text);
+    while (len && text[len - 1] == ' ') text[--len] = 0;
+    return true;
   }
 
   // "$ 12.000" style amount: '$' followed by digits, dots, commas and at most one inner space.

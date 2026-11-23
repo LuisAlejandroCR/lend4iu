@@ -52,7 +52,7 @@ Tamaños con ese FQBN (partición de app de 3 145 728 bytes, RAM estática de 32
 | t2_screen | 340 727 B (10 %) | 23 780 B (7 %) |
 | t3_button | 302 600 B (9 %) | 22 824 B (6 %) |
 | t4_mic | 331 332 B (10 %) | 29 328 B (8 %) |
-| lend4iu-box (Trazo vivo) | 2 178 599 B (69 %) | 38 036 B (11 %) |
+| lend4iu-box (Trazo vivo v2) | 2 179 291 B (69 %) | 38 036 B (11 %) |
 
 El tamaño del firmware lo dominan las fuentes `lgfxJapanGothic` (5 tamaños); el sprite de 150 KB va en PSRAM, no en RAM estática.
 
@@ -83,11 +83,14 @@ principal y al núcleo del trazo, no a su halo decorativo. LovyanGFX convierte R
 nueva todavía requiere inspección física de color y contraste.
 
 Tarjeta: título ≤ 18 caracteres (fuente 28, baja a 24 o 20 si no cabe), cuerpo ≤ 60 caracteres con salto
-por palabra (fuente 32, baja a 28, 24 o 20). En `review`, el primer monto del cuerpo se dibuja completo en
-fuente 40 o 32 desde el primer cuadro: no hay contador ni valores intermedios. La franja inferior conserva
-las indicaciones de apretón corto y largo. El texto ocupa un área separada de la animación.
+por palabra (fuente 32, baja a 28, 24 o 20). En `review`, el monto se presenta completo dentro de un recuadro
+de 64 px de alto; la fuente baja de 40 a 32, 28, 24 o 20 para respetar el ancho interior. El monto se retira
+del texto de resumen para mostrarlo una sola vez; debajo quedan el tipo de movimiento y el cliente.
+En `saved`, el saldo se separa del título y usa el mismo recuadro. No hay contador ni valores intermedios.
+Las instrucciones de apretón corto y largo se separan del resumen y se dibujan en la franja inferior,
+con el texto español o inglés enviado por la web. El texto ocupa un área separada de la animación.
 
-### Trazo vivo
+### Trazo vivo v2
 
 Un mismo trazo de 49 puntos conserva la última forma dibujada y se transforma en la siguiente durante
 450 ms con freno suave. El fondo queda estable, sin cambios de pantalla a azul, índigo o verde completo.
@@ -95,17 +98,23 @@ Un mismo trazo de 49 puntos conserva la última forma dibujada y se transforma e
 | Estado | Qué se ve |
 |---|---|
 | idle | Una línea cobre con respiración suave |
-| listening | La línea ondula según el nivel real del micrófono; en silencio se aplana. Conserva escala logarítmica, ataque rápido y caída lenta |
+| listening | Una ondulación basal suave sigue presente en silencio; su amplitud crece con el nivel real del micrófono. Conserva escala logarítmica, ataque rápido y caída lenta |
 | thinking | El trazo se recoge en un lazo que se mueve mientras llega el borrador |
-| review | Se extiende como subrayado y queda quieto; el monto permanece completo y estático |
-| saving | Se recoge y pulsa suavemente mientras la web confirma el registro |
-| saved | Un pequeño gesto de asentamiento termina en un subrayado verde suave |
-| warn | El trazo se abre en dos segmentos de color ámbar y queda quieto |
-| error | Una ondulación coral fija acompaña el título de error; el texto no tiembla |
+| review | Un lazo orgánico cerrado respira y cambia suavemente de forma; el monto permanece completo y estático dentro del recuadro |
+| saving | El lazo se recoge y se mueve mientras la web confirma el registro |
+| saved | Un gesto inicial de expansión se asienta en un lazo verde suave que sigue respirando |
+| warn | El trazo se abre en dos segmentos ámbar con ondulación lenta |
+| error | Una ondulación coral lenta acompaña el título de error; el texto no tiembla |
 
-`review`, `saved`, `warn` y `error` detienen los redibujos al completar 650 ms; los demás continúan hasta
-el próximo `show`. No se agregan bitmaps ni `delay()` al dibujo; el botón y la confirmación siguen siendo
-responsabilidad del mismo flujo de la web. Los pitidos existentes se conservan.
+Los ocho estados mantienen el movimiento hasta el próximo `show`; ya no se detienen después de 650 ms.
+Las cifras, los nombres y las instrucciones permanecen quietos. No se agregan bitmaps ni `delay()` al dibujo.
+Los pitidos existentes se conservan.
+
+La comprobación humana sigue siendo un único toque corto sobre el borrador vigente. Terminar de hablar
+ocurre antes de obtener la transcripción y el borrador, por lo que ese apretón cierra el audio y después
+se muestran nombre, tipo y monto para revisar. La caja permite guardar con el botón, sin una segunda
+respuesta hablada. La confianza del modelo no sustituye ese toque. La ruta idempotente de confirmación
+y la separación entre demo y libreta privada permanecen a cargo de la web.
 
 El cuadro estático usa PSRAM. El trazo usa un único sprite de 176×64×16 bit (22 528 bytes), con dos capas
 procedurales y un máximo de un cuadro cada 40 ms. Mientras `listening` está activo, el cuadro estático
@@ -146,5 +155,7 @@ Verificar un log capturado: `node firmware/tools/protocol_check.mjs captura.log`
 
 El hardware y el firmware anterior fueron flasheados y confirmados con el operador: ver `BUILD_LOG.md`
 (filas 1–9) y `PINOUT.md` («Pantalla real»). La pantalla es 240×320 vertical (modo ILI9342, rot 1,
-invertida, SPI 20 MHz). El flujo completo con la web está documentado en la fila 8. El rediseño «Trazo vivo»
-requiere un nuevo flasheo y verificación física; la fila 10 separa esa comprobación pendiente de la evidencia previa.
+invertida, SPI 20 MHz). El flujo completo con la web está documentado en la fila 8. «Trazo vivo v2» se compiló
+y flasheó en COM3 el 2026-11-22: esptool verificó los hashes de escritura y se recibió el saludo del firmware
+tras reiniciar. El log de arranque pasó `protocol_check` (`hello=1`); eso verifica arranque y protocolo básico,
+no legibilidad, latencia de dibujo ni continuidad del audio. La fila 11 deja esas comprobaciones pendientes.
