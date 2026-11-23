@@ -45,6 +45,24 @@ const SOFT_TURN = [2218, 2298, 1487, 1248, 388, 1225, 375, 952, 779, 892, 1350, 
 /** Real box, day 2: «Rosa abonó 9000», stopped by hand. */
 const PAYMENT_TURN = [1863, 1051, 2872, 1950, 1198, 3580, 2242, 2296, 1069, 1759, 1209, 482, 883, 732, 634, 2509, 610, 2424, 480, 353, 2480, 1750, 522, 538, 583, 998, 2089, 2608, 1198, 2475, 1195, 324, 351, 860, 292, 1857, 901, 309, 313, 675, 368, 1204, 457, 390, 596, 549, 5226, 849, 3527];
 
+/** Operator validation on the quiet firmware, 2026-11-23: one silent turn and three phrases that were saved. */
+const VALIDATION_SILENT = [158, 172, 195, 179, 178, 145, 191, 206, 192, 277, 352, 283, 236, 190, 185, 184, 180, 185, 183, 164, 158, 147, 168, 161, 159, 190, 182, 185, 174, 166, 182, 187, 203, 172];
+const VALIDATION_PHRASES: ReadonlyArray<readonly [string, number[]]> = [
+  ['«Fíale a Rosa 12,000»', [235, 217, 167, 497, 1107, 2818, 1828, 2503, 1783, 329, 990, 800, 1964, 876, 987, 434, 202, 150, 618, 1210, 353, 976, 998, 428, 232, 264, 253, 280, 210, 210, 224, 246, 465, 159, 138, 130, 120, 118]],
+  ['«Fíele a Carlos 7000»', [115, 2971, 772, 1279, 1035, 1298, 863, 799, 576, 628, 2997, 1168, 1331, 500, 203, 133, 185, 1527, 769, 638, 1222, 1009, 195, 149, 134, 461, 327, 130, 181, 1424, 140, 126, 139, 295, 136, 300, 129, 112, 123, 137, 137, 134, 143, 137, 125]],
+  ['«Fíele a Marta 2,000»', [264, 185, 577, 1397, 1176, 1124, 1008, 315, 767, 1110, 1095, 974, 520, 417, 1081, 283, 381, 124, 147, 761, 1075, 682, 1033, 642, 263, 137, 142, 117, 137, 161, 137, 117, 222, 128, 109, 111, 123, 137]],
+];
+
+describe('operator validation traces (quiet firmware)', () => {
+  it('the silent turn stops as no-speech at 4 s', () => {
+    expect(feed(createEndpointer(), [...trace(VALIDATION_SILENT), ...repeat(10, chunk(170))])).toEqual({ at: 4000, decision: 'no_speech' });
+  });
+
+  it.each(VALIDATION_PHRASES)('%s ends exactly where the real box ended it, after the whole phrase', (_name, values) => {
+    expect(feed(createEndpointer(), trace(values))).toEqual({ at: values.length * 100, decision: 'end_of_speech' });
+  });
+});
+
 describe('endpointer', () => {
   it('quiet-firmware silent turn (room up to ~495): no speech at 4 s, never transcribed', () => {
     const e = createEndpointer();
