@@ -113,6 +113,16 @@ class Cards {
     if (v > peak_) peak_ = v;
   }
 
+  // Quiet = recording: static bands and the first bird frame still go out, later animation frames wait.
+  void setQuiet(bool quiet) { quiet_ = quiet; }
+
+  // True once after any SPI transfer to the panel; the capture loop drops the blocks recorded around it.
+  bool takePushed() {
+    const bool p = pushed_;
+    pushed_ = false;
+    return p;
+  }
+
   void show(BoxState state, const char *titleIn, const char *bodyIn) {
     if (!ready_) return;
     bird_.start();
@@ -204,6 +214,7 @@ class Cards {
       return;
     }
     canvas_.pushSprite(&tft_, 0, 0);
+    pushed_ = true;
     animStart_ = now;
     lastFrame_ = 0;
     tick(now);
@@ -216,6 +227,7 @@ class Cards {
       int n = pushEnd_ - pushRow_;
       if (n > BAND_ROWS) n = BAND_ROWS;
       tft_.pushImage(0, pushRow_, w_, n, bufRow(pushRow_));
+      pushed_ = true;
       pushRow_ += n;
       if (pushRow_ >= pushEnd_) {
         animStart_ = now;
@@ -227,7 +239,7 @@ class Cards {
       flushBirdBand();
       return;
     }
-    if (lastFrame_ != 0 && (int32_t)(now - lastFrame_) < FRAME_MS) return;
+    if (lastFrame_ != 0 && (quiet_ || (int32_t)(now - lastFrame_) < FRAME_MS)) return;
     lastFrame_ = now ? now : 1;
     const int32_t dt = (int32_t)(now - animStart_);
     frame(dt < 0 ? 0 : (uint32_t)dt);
@@ -245,7 +257,7 @@ class Cards {
   lgfx::LGFX_Sprite canvas_{&tft_};
   lgfx::LGFX_Sprite part_{&tft_};
   int w_ = 240, h_ = 320;
-  bool ready_ = false;
+  bool ready_ = false, quiet_ = false, pushed_ = false;
   BoxState state_ = BoxState::Idle;
   Palette pal_ = PALETTES[0];
   lgfx::rgb888_t bg_;
@@ -270,6 +282,7 @@ class Cards {
     const int x = (w_-InkBird::WIDTH)/2;
     tft_.setClipRect(x+dirty_.left, birdY_+dirty_.top, width, rows);
     part_.pushSprite(&tft_,x,birdY_);
+    pushed_ = true;
     tft_.clearClipRect();
     dirty_.top += rows;
   }
