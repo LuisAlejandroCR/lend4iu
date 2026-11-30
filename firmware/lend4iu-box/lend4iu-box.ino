@@ -14,7 +14,7 @@ static const unsigned long BOX_BAUD = 921600;
 #define LEND4IU_BEEP 1  // 1 = short beep on button press through the MAX98357A
 #endif
 
-static const char FW_NAME[] = "lend4iu-box/0.2-colibri";
+static const char FW_NAME[] = "lend4iu-box/0.2.1-colibri";
 
 // Pins (firmware/PINOUT.md)
 constexpr uint8_t PIN_BTN = 7;
