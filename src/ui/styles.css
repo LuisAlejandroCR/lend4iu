@@ -718,3 +718,7 @@ body { overflow-x:clip; }
 .notebook { --grid:#a9b7c4a6; }
 .nb-line .nb-text, .nb-name, .nb-balance { text-shadow:0 0 .6px currentColor, .3px .2px 0 #4c302d26; }
 .nb-line.pencil .nb-text { text-shadow:.4px .3px 0 #9a958f88, -.3px 0 0 #6f6a6488; }
+
+/* Handwriting: Kalam (SIL OFL 1.1, public/fonts/Kalam-OFL.txt), self-hosted so it works offline and never calls Google. */
+@font-face { font-family:"Lend Hand"; src:url("/fonts/kalam-400-latin.woff2") format("woff2"); font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Lend Hand"; src:url("/fonts/kalam-700-latin.woff2") format("woff2"); font-weight:700; font-style:normal; font-display:swap; }
