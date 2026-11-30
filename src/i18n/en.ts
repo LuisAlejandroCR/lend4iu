@@ -183,5 +183,6 @@ export const en: Record<MessageKey, string> = {
   sheetLinePayment: 'Payment {amount} from {name}',
   sheetAsk: 'Confirm?',
   sheetEdit: 'Edit',
+  notebookPending: '{balance} owed',
   loadError: 'Could not open the notebook on this device.',
 };

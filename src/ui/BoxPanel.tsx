@@ -16,7 +16,7 @@ export function BoxPanel({ box, t }: { box: BoxLike; t: T }) {
 
   if (status === 'unsupported') {
     return (
-      <span class="box-pill muted" data-testid="box-unsupported" title={t('boxUnsupported')}>
+      <span class="sr-only" data-testid="box-unsupported" title={t('boxUnsupported')}>
         {t('boxUnsupported')}
       </span>
     );

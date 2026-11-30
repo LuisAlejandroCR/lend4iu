@@ -261,6 +261,15 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       ? t('aiOffline')
       : t(`aiDevice_${device ?? 'unknown'}`);
   const canPrepare = extractor.configured && online && device === 'downloadable';
+  const aiProblem = !extractor.configured || !online;
+  const aiStatus = canPrepare ? (
+    <button type="button" class="pill" data-testid="ai-status" onClick={() => {
+      setDevice('downloading');
+      extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
+    }}>{aiLabel}</button>
+  ) : (
+    <span class="pill" data-testid="ai-status">{aiLabel}</span>
+  );
   const pendingMovement = pending?.type === 'reverse' ? pending.target : null;
   const owner = pendingMovement ? ledger.customers.find((c) => c.id === pendingMovement.customerId) : undefined;
   useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null) });
@@ -298,6 +307,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           <details class="more" ref={moreRef}>
             <summary data-testid="more-btn" aria-label={t('moreLabel')}>⋯</summary>
             <div class="more-pop">
+              {!aiProblem && <div class="more-info">{aiStatus}</div>}
               <button type="button" data-testid="export-csv" onClick={() => {
                 moreRef.current?.removeAttribute('open');
                 downloadCsv(ledger, lang, `lend4iu-${store.book}-${new Date().toISOString().slice(0, 10)}.csv`);
@@ -319,7 +329,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       <main>
         <h1 class="sr-only">{t('appTitle')}</h1>
         <ErrorBoundary message={t('renderError')}>
-          <NotebookView ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
+          <NotebookView ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
             onNew={manualClick}
           dock={<>
               <VoiceControl variant="dock" extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
@@ -335,17 +345,12 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
               </form>
             </>}
           dockNotes={<>
-              <div class="chips" role="group" aria-label={t('captureExamples')}>
-                {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
-              </div>
-              {canPrepare ? (
-                <button type="button" class="pill" data-testid="ai-status" onClick={() => {
-                  setDevice('downloading');
-                  extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
-                }}>{aiLabel}</button>
-              ) : (
-                <span class="pill" data-testid="ai-status">{aiLabel}</span>
+              {isDemo && (
+                <div class="chips" role="group" aria-label={t('captureExamples')}>
+                  {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
+                </div>
               )}
+              {aiProblem && aiStatus}
               <p class="nb-notice" id="capture-notice" data-testid="capture-notice">{isDemo ? t('demoNotice') : t('privateNotice')}</p>
               {proposing && slow && <p class="nb-notice" data-testid="slow-hint">{t('slowHint')}</p>}
             </>}

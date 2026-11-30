@@ -533,3 +533,90 @@ body { overflow-x:clip; }
   .nb-float:not(.solo) { top:15.5rem; width:min(25rem,32vw); max-height:calc(100svh - 15.5rem - 9rem); }
   .sheet-line { font-size:1.5rem; }
 }
+
+/* Pass 7 (reference «Prompt 4»): on phones the dock is a fixed bottom sheet — who and how much, a big Dictar,
+   one line to type; manual entry and correct-last as small links; examples hidden to keep it short. */
+.nb-sheet-summary { display:none; }
+@media (max-width:44rem) {
+  .notebook { padding-bottom:15rem; }
+  .nb-toolbar { position:fixed; z-index:35; left:0; right:0; bottom:0; margin:0; padding:.55rem .8rem calc(.7rem + env(safe-area-inset-bottom)); gap:.4rem;
+    border-radius:1.25rem 1.25rem 0 0; background:#fbf3e6; box-shadow:0 -10px 30px #00000059; color:#4c302d; }
+  .nb-toolbar::before { content:""; display:block; width:2.6rem; height:.3rem; margin:0 auto .15rem; border-radius:999px; background:#4c302d33; }
+  .nb-sheet-summary { display:block; margin:0; text-align:center; font-size:1.05rem; }
+  .nb-dock { padding:0; border:0; background:none; box-shadow:none; gap:.45rem; }
+  .voice-mic { justify-content:center; min-height:3.2rem; background:linear-gradient(110deg,#b8735f,#8b4d42); color:#fffaf6; }
+  .voice-mic-text small { color:#fbe6dd; }
+  .voice-mic .voice-mark { background:#fffaf633; }
+  .voice-mic .voice-mark span { background:#fffaf6; }
+  .nb-compose { flex-wrap:nowrap; }
+  .nb-compose input { flex:1 1 auto; min-width:0; }
+  .nb-compose button.primary { flex:none; }
+  .nb-compose button.secondary { flex:none; padding:.3rem .7rem; border:0; text-decoration:underline; font-size:.82rem; }
+  .nb-dock .nb-pill { flex:1 1 100%; min-height:2.4rem; border:0; text-decoration:underline; font-size:.82rem; }
+  .nb-notes { padding:0; background:none; color:#6b4a42; backdrop-filter:none; }
+  .nb-notes .chips { display:none; }
+  .nb-notes .pill { background:#4c302d14; color:#6b4a42; min-height:1.9rem; }
+  .nb-notice { font-size:.7rem; text-align:center; }
+  .nb-float { z-index:40; }
+}
+@media (max-width:44rem) {
+  .notebook { padding-bottom:12rem; }
+  .nb-dock { flex-wrap:wrap; }
+  .nb-dock .nb-compose { display:contents; }
+  .nb-dock .voice-dock { order:1; flex:1 1 100%; }
+  .nb-dock .nb-compose input { order:2; flex:1 1 0; }
+  .nb-dock .nb-compose button.primary { order:3; }
+  .nb-dock .nb-compose button.secondary { order:4; flex:1 1 40%; min-height:2.4rem; }
+  .nb-dock .nb-pill { order:5; flex:1 1 40%; }
+  .nb-notes .pill { display:none; }
+  .nb-notice { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  .nb-notes { flex-wrap:nowrap; max-width:100%; }
+  .box-pill { display:none; }
+  .top { flex-wrap:nowrap; gap:.4rem; padding:.6rem 0 .3rem; }
+  .top .controls { flex-wrap:nowrap; gap:.3rem; }
+  .brand { font-size:1.25rem; }
+  .books button, .top .language { min-height:2.5rem; padding:.3rem .55rem; font-size:.8rem; }
+  .context { margin:.1rem 0 .2rem; font-size:.75rem; }
+}
+@media (max-width:44rem) {
+  .top { flex-wrap:wrap; }
+  .books button, .top .language, .brand { white-space:nowrap; }
+  .nb-dock .nb-compose input { flex:1 1 calc(100% - 8.5rem); }
+  .nb-dock .nb-compose button.secondary, .nb-dock .nb-pill { flex:1 1 45%; }
+}
+
+/* Pass 8 (desktop): the book ends above the counter and the command bar rests below it, never over the page. */
+@media (min-width:44.01rem) {
+  .notebook { --dock-zone:8.6rem; padding-bottom:var(--dock-zone); }
+  .nb-cover { border-radius:.7rem; padding-bottom:.7rem; }
+  .nb-page { min-height:calc(100svh - 8.8rem - var(--dock-zone) - 3.6rem); }
+  .nb-left { padding-bottom:1.6rem; }
+  .nb-convention { bottom:1.2rem; }
+  .nb-toolbar { bottom:1.1rem; width:min(58rem,92vw); gap:.5rem; }
+  .nb-float:not(.solo) { max-height:calc(100svh - 15.5rem - var(--dock-zone) - 1rem); }
+  /* Command bar: mic | phrase with send | secondary actions, separated by hairlines. */
+  .nb-dock { padding:.45rem .5rem; gap:.5rem; background:#fffaf6; border:1px solid #4c302d1f; box-shadow:0 18px 40px #00000066, 0 2px 0 #ffffff inset; }
+  .voice-mic { padding:.25rem 1.1rem .25rem .3rem; min-height:3.1rem; }
+  .nb-compose { position:relative; padding-left:.5rem; border-left:1px solid #4c302d1f; }
+  .nb-compose input { min-height:3rem; padding-right:7.2rem; border-color:#4c302d1f; background:#f7efe6; font-size:.95rem; }
+  .nb-compose input:focus-visible { outline:2px solid #8b4d42; outline-offset:1px; background:#fff; }
+  .nb-compose button.primary { position:absolute; right:.3rem; min-height:2.5rem; padding:.2rem 1rem; }
+  .nb-compose button.secondary { position:static; }
+  .nb-compose { flex:1 1 auto; }
+  .nb-compose button.secondary, .nb-dock .nb-pill { border:0; background:transparent; color:#6b4a42; font-weight:600; font-size:.85rem; padding:.3rem .7rem; }
+  .nb-compose button.secondary:hover, .nb-dock .nb-pill:hover { background:#f3e3da; }
+  .nb-dock .nb-pill { border-left:1px solid #4c302d1f; border-radius:0 999px 999px 0; }
+  .nb-notes { background:#1c120c8c; padding:.3rem .9rem; }
+}
+
+/* Pass 9 — less to more: small print (examples, privacy notice) only while the person is typing or dictating;
+   AI status lives in the ⋯ menu unless something is wrong. */
+.nb-notes { transition:opacity .2s ease; }
+.nb-toolbar:not(:focus-within):not(:has(.voice-dock.live)) .nb-notes > :not(.pill) { visibility:hidden; }
+.nb-toolbar:not(:focus-within):not(:has(.voice-dock.live)) .nb-notes:not(:has(.pill)) { visibility:hidden; opacity:0; }
+.more-info { padding:.4rem .5rem .55rem; border-bottom:1px solid #4c302d1a; margin-bottom:.25rem; }
+.more-info .pill { display:inline-block; font-size:.78rem; color:#6b4a42; background:#f3e3da; border:0; border-radius:999px; padding:.35rem .7rem; min-height:0; }
+@media (min-width:44.01rem) {
+  .nb-compose input { padding-right:.9rem; }
+  .nb-compose button.primary { position:static; }
+}

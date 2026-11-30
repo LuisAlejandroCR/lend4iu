@@ -22,6 +22,8 @@ interface Props {
   readonly draft: NotebookDraft | null;
   readonly t: T;
   readonly lang: string;
+  /** Resets what counts as "saved in this session" when the book changes. */
+  readonly book?: string;
   readonly onSelect: (id: string) => void;
   readonly onReverse: (target: Movement) => void;
   readonly onNew: () => void;
@@ -62,9 +64,13 @@ function Hummingbird({ class: cls }: { class: string }) {
   );
 }
 
-export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onReverse, onNew, floating, dock, dockNotes }: Props) {
+export function NotebookView({ ledger, customerId, draft, t, lang, book, onSelect, onReverse, onNew, floating, dock, dockNotes }: Props) {
   const [filter, setFilter] = useState<LineFilter>('all');
   const seen = useRef<Set<string> | null>(null);
+  // Snapshot of the book as it was loaded: the first ledger that arrives after mount or after a book switch.
+  const opened = useRef<{ book: string | undefined; before: LedgerState; ids: Set<string> | null }>({ book, before: ledger, ids: null });
+  if (opened.current.book !== book) opened.current = { book, before: ledger, ids: null };
+  if (opened.current.ids === null && ledger !== opened.current.before) opened.current.ids = new Set(ledger.movements.map((m) => m.id));
   const fresh = new Set<string>();
   if (seen.current) for (const m of ledger.movements) if (!seen.current.has(m.id)) fresh.add(m.id);
   useEffect(() => {
@@ -89,7 +95,10 @@ export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onR
   const shown = filtered.slice(-PAGE_LINES);
   const earlier = filtered.length - shown.length;
   const lastInked = shown.length ? shown[shown.length - 1]!.id : null;
-  const reversible = customer ? lastReversibleMovement(ledger, customer.id) : undefined;
+  const lastReversible = customer ? lastReversibleMovement(ledger, customer.id) : undefined;
+  // Less to more: «Corregir último» appears only for something written in this session, when a slip is likely.
+  const reversible = lastReversible && opened.current.ids && !opened.current.ids.has(lastReversible.id) ? lastReversible : undefined;
+  const needsFilter = own.length > PAGE_LINES;
 
   const plate = Math.max(0, ledger.customers.findIndex((c) => c.id === customer?.id)) % PLATE_COUNT;
   const kindWord = (k: MovementKind | '') => (k === 'charge' ? t('kindCharge') : k === 'payment' ? t('kindPayment') : '¿?');
@@ -129,12 +138,12 @@ export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onR
             <div class="nb-page nb-left">
               <div class="nb-head">
                 <p class="nb-name">{customer.alias}</p>
-                <label class="nb-filter">
+                {needsFilter && <label class="nb-filter">
                   <span>{t('filterLabel')}</span>
                   <select data-testid="nb-filter" value={filter} onChange={(e) => setFilter(e.currentTarget.value as LineFilter)}>
                     {FILTERS.map((f) => <option key={f} value={f}>{t(FILTER_KEY[f])}</option>)}
                   </select>
-                </label>
+                </label>}
               </div>
               {earlier > 0 && <p class="nb-earlier" data-testid="nb-earlier">{t('notebookEarlier', { count: earlier })}</p>}
               <ol class="nb-lines history">
@@ -186,6 +195,11 @@ export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onR
       {/* Keyed and in the same tree position with or without customers, so the form keeps its state when the first one is added. */}
       {floating && <div key="float" class={customer ? 'nb-float' : 'nb-float solo'}>{floating}</div>}
       <div key="toolbar" class="nb-toolbar">
+        {customer && (
+          <p class="nb-sheet-summary" aria-hidden="true">
+            <strong>{customer.alias}</strong> · {t('notebookPending', { balance: formatCop(balanceOf(ledger, customer.id)) })}
+          </p>
+        )}
         <div class="nb-dock">
           {dock}
           {reversible && (

@@ -87,18 +87,41 @@ describe('NotebookView', () => {
     expect(screen.queryByTestId('nb-draft')).toBeNull();
   });
 
-  it('filters lines by charge, payment and reversal', () => {
-    render(<NotebookView ledger={ledger} customerId="rosa" draft={null} t={t} lang="es" onSelect={() => {}} onReverse={() => {}} onNew={() => {}} />);
+  it('filters lines by charge, payment and reversal once the page is full', () => {
+    const long: LedgerState = {
+      customers: [{ id: 'rosa', alias: 'Rosa' }],
+      movements: [
+        ...ledger.movements.filter((m) => m.customerId === 'rosa'),
+        { id: 'm6', customerId: 'rosa', kind: 'charge', amountCop: 2000, createdAt: '2026-11-13T10:00:00.000Z' },
+        { id: 'm7', customerId: 'rosa', kind: 'payment', amountCop: 1000, createdAt: '2026-11-14T10:00:00.000Z' },
+      ],
+    };
+    render(<NotebookView ledger={long} customerId="rosa" draft={null} t={t} lang="es" onSelect={() => {}} onReverse={() => {}} onNew={() => {}} />);
     const ids = () => screen.getAllByTestId('history-item').map((l) => l.dataset.id);
     fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'charge' } });
-    expect(ids()).toEqual(['m1']);
+    expect(ids()).toEqual(['m1', 'm6']);
     fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'payment' } });
-    expect(ids()).toEqual(['m2']);
+    expect(ids()).toEqual(['m2', 'm7']);
     fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'reversal' } });
     expect(ids()).toEqual(['m3', 'm4']);
     fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'all' } });
-    expect(ids()).toEqual(['m1', 'm2', 'm3', 'm4']);
-    expect(norm(screen.getByTestId('nb-balance').textContent)).toContain('$ 7.000');
+    expect(ids()).toEqual(['m2', 'm3', 'm4', 'm6', 'm7']);
+    expect(norm(screen.getByTestId('nb-balance').textContent)).toContain('$ 8.000');
+  });
+
+  it('hides the filter while every line fits on the page', () => {
+    render(<NotebookView ledger={ledger} customerId="rosa" draft={null} t={t} lang="es" onSelect={() => {}} onReverse={() => {}} onNew={() => {}} />);
+    expect(screen.queryByTestId('nb-filter')).toBeNull();
+  });
+
+  it('offers «Corregir último» only for a movement written in this session', () => {
+    const props = { customerId: 'rosa', draft: null, t, lang: 'es', book: 'demo', onSelect: () => {}, onReverse: () => {}, onNew: () => {} };
+    const { rerender } = render(<NotebookView ledger={{ customers: [], movements: [] }} {...props} />);
+    rerender(<NotebookView ledger={ledger} {...props} />);
+    expect(screen.queryByTestId('reverse-btn')).toBeNull();
+    const added: LedgerState = { ...ledger, movements: [...ledger.movements, { id: 'n1', customerId: 'rosa', kind: 'charge', amountCop: 3000, createdAt: '2026-11-20T10:00:00.000Z' }] };
+    rerender(<NotebookView ledger={added} {...props} />);
+    expect(screen.getByTestId('reverse-btn')).toBeTruthy();
   });
 
   it('writes only the last 5 lines and says how many earlier ones are in the CSV', () => {

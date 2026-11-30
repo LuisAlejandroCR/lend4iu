@@ -181,6 +181,7 @@ export const es = {
   sheetLinePayment: 'Abono {amount} de {name}',
   sheetAsk: '¿Confirmo?',
   sheetEdit: 'Corregir',
+  notebookPending: '{balance} pendiente',
   loadError: 'No se pudo abrir la libreta en este dispositivo.',
 } as const;
 
