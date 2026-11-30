@@ -219,3 +219,16 @@ describe('USB box', () => {
     expect((await screen.findByTestId('box-unsupported')).textContent).toBe('Caja USB: solo Chrome de escritorio');
   });
 });
+
+describe('box screen beside the notebook', () => {
+  it('shows the idle screen as soon as the box connects, before any card is sent', async () => {
+    const store = createMemoryStore({ customers: [rosa] });
+    const box = new FakeBox();
+    box.status = 'disconnected';
+    render(<App store={store} extractor={extractor()} box={box} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    expect(screen.queryByTestId('box-screen')).toBeNull();
+    await act(async () => box.emit('status', 'connected'));
+    expect((await screen.findByTestId('box-screen')).getAttribute('aria-label')).toBeTruthy();
+  });
+});

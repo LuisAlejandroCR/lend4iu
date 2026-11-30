@@ -345,7 +345,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       <main>
         <h1 class="sr-only">{t('appTitle')}</h1>
         <ErrorBoundary message={t('renderError')}>
-          <NotebookView beside={boxStatus === 'connected' ? <BoxScreen card={boxCard} /> : null} ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
+          <NotebookView beside={boxStatus === 'connected' ? <BoxScreen card={boxCard ?? { state: 'idle', title: t('box.idle'), body: t('box.idleHint') }} /> : null} ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
             onNew={manualClick}
           dock={<>
               <VoiceControl variant="dock" extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
