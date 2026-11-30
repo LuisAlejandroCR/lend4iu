@@ -7,7 +7,7 @@ import type { Lang, T } from '../i18n/index.js';
 import type { BookId } from '../storage/types.js';
 import { browserVoice } from '../voice/browser.js';
 import { runVoiceSession, type VoicePhase } from '../voice/session.js';
-import type { VoicePlatform, VoiceReview } from '../voice/types.js';
+import type { VoicePlatform, VoiceReview, VoiceSession } from '../voice/types.js';
 
 interface Props {
   extractor: PhraseExtractor;
@@ -31,12 +31,14 @@ export function VoiceControl(props: Props) {
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const activeSession = useRef<VoiceSession | null>(null);
   const latest = useRef(props);
   latest.current = props;
 
   function stop() {
     controller.current?.abort();
     controller.current = null;
+    activeSession.current = null;
     setPhase(null);
   }
   useEffect(() => {
@@ -57,6 +59,7 @@ export function VoiceControl(props: Props) {
     setPhase('starting'); setError(false); setTranscript('');
     try {
       const session = await platform.open(active.signal);
+      activeSession.current = session;
       try {
         active.signal.throwIfAborted();
         await runVoiceSession({
@@ -75,6 +78,8 @@ export function VoiceControl(props: Props) {
     }
   }
 
+  const hearing = phase === 'listening' || phase === 'confirming';
+
   if (props.variant === 'dock') {
     return (
       <div class={`voice-dock${phase ? ' live' : ''}`}>
@@ -92,6 +97,9 @@ export function VoiceControl(props: Props) {
             <small class="voice-phase" data-testid="voice-phase" role="status" aria-live="polite">{phase ? props.t(`voicePhase_${phase}`) : props.t('voiceIdle')}</small>
           </span>
         </button>
+        {hearing && (
+          <button type="button" class="voice-done" data-testid="voice-done" onClick={() => activeSession.current?.endTurn?.()}>{props.t('voiceDone')}</button>
+        )}
         <p class="sr-only" id="voice-disclosure">{reason ?? props.t('voiceDemoNotice')}</p>
       </div>
     );

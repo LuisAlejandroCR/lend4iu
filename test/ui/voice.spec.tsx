@@ -139,4 +139,68 @@ describe('hands-free notebook', () => {
     expect(h.extractor.extract).not.toHaveBeenCalled();
     expect(screen.queryByTestId('draft-amount')).toBeNull();
   });
+
+  describe('explicit end of turn', () => {
+    function manual(silenceMs: number | null) {
+      let release: (() => void) | undefined;
+      let listens = 0;
+      const endTurn = vi.fn(() => release?.());
+      const platform: VoicePlatform = {
+        supported: () => true,
+        open: async () => ({
+          close: () => {},
+          endTurn,
+          listen: (signal) => {
+            if (listens++ > 0) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+            return new Promise((resolve) => {
+              const clip = { mimeType: 'audio/wav' as const, data: 'UklGRg==' };
+              release = () => resolve(clip);
+              if (silenceMs !== null) setTimeout(release, silenceMs);
+            });
+          },
+          speak: async () => {},
+        }),
+      };
+      const extractor: PhraseExtractor = {
+        configured: true,
+        deviceStatus: async () => 'available',
+        prepareDevice: async () => 'available',
+        transcribe: vi.fn<NonNullable<PhraseExtractor['transcribe']>>(async () => ({ ok: true, text: 'Fíele doce mil a Rosa' })),
+        extract: vi.fn<PhraseExtractor['extract']>(async () => ({ ok: true, origin: 'on_device', latencyMs: 1,
+          raw: { kind: 'charge', customerRef: 'Rosa', amountCop: 12000 } })),
+      };
+      return { platform, extractor, endTurn };
+    }
+
+    it('hides the done button while idle', async () => {
+      const m = manual(null);
+      render(<App store={createMemoryStore({ customers: [rosa] })} extractor={m.extractor} voicePlatform={m.platform} lang="en" />);
+      await screen.findByTestId('customer-row-rosa');
+      expect(screen.queryByTestId('voice-done')).toBeNull();
+      expect(screen.getByTestId('voice-toggle').textContent).toContain('Talk');
+    });
+
+    it('ends the turn immediately when the done button is pressed and proposes once', async () => {
+      const m = manual(null);
+      render(<App store={createMemoryStore({ customers: [rosa] })} extractor={m.extractor} voicePlatform={m.platform} lang="en" />);
+      await screen.findByTestId('customer-row-rosa');
+      fireEvent.click(screen.getByTestId('voice-toggle'));
+      fireEvent.click(await screen.findByTestId('voice-done'));
+      expect(m.endTurn).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(m.extractor.transcribe).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(m.extractor.extract).toHaveBeenCalledTimes(1));
+      expect(m.extractor.extract).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByTestId('voice-toggle'));
+    });
+
+    it('keeps the silence fallback when the button is never pressed', async () => {
+      const m = manual(30);
+      render(<App store={createMemoryStore({ customers: [rosa] })} extractor={m.extractor} voicePlatform={m.platform} lang="en" />);
+      await screen.findByTestId('customer-row-rosa');
+      fireEvent.click(screen.getByTestId('voice-toggle'));
+      await waitFor(() => expect(m.extractor.transcribe).toHaveBeenCalledTimes(1));
+      expect(m.endTurn).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('voice-toggle'));
+    });
+  });
 });
