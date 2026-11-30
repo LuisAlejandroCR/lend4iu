@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="https://lend4iu.pages.dev"><img src="https://img.shields.io/badge/web-lend4iu.pages.dev-8b4d42?logo=cloudflarepages&logoColor=white" alt="Web: lend4iu.pages.dev"></a>
+  <a href="https://youtu.be/5NJ2VgQQYKo"><img src="https://img.shields.io/badge/demo-watch%20on%20YouTube-c27e5f?logo=youtube&logoColor=white" alt="Watch the demo on YouTube"></a>
   <img src="https://img.shields.io/badge/%23BuildHybridAI-2026-c27e5f" alt="#BuildHybridAI 2026">
   <img src="https://img.shields.io/badge/Firebase%20AI%20Logic-hybrid-ffa000?logo=firebase&logoColor=white" alt="Firebase AI Logic hybrid">
 </p>
@@ -58,7 +59,7 @@ El saldo lo calcula el código del libro, nunca el modelo.
 - **Menos a más.** «Corregir último movimiento» aparece solo después de guardar; el filtro, solo cuando la
   página se llena; el historial completo sale en CSV.
 
-**Probar:** <https://lend4iu.pages.dev> en Chrome de escritorio, sin cuenta, con datos ficticios.
+**Video:** <https://youtu.be/5NJ2VgQQYKo> · **Probar:** <https://lend4iu.pages.dev> en Chrome de escritorio, sin cuenta, con datos ficticios.
 Uso de IA y equipo: ver [AI use](#ai-use) y [Team](#team--equipo).
 
 ---
