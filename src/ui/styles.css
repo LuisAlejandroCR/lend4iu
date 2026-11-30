@@ -634,3 +634,76 @@ body { overflow-x:clip; }
   background: linear-gradient(90deg,#c9d0d68c 1px,transparent 1px) 0 0/1.25rem 1.25rem, linear-gradient(#c9d0d68c 1px,transparent 1px) 0 .62rem/1.25rem 1.25rem, #f6ecdc;
   box-shadow:0 24px 40px #00000073; }
 @media (min-width:44.01rem) { .notebook:has(> .hint) { align-items:center; justify-content:center; } }
+
+/* Pass 11 (reference fidelity): no tab scrollbar; aged pages that curve into a deep spine. */
+.nb-cover > .nb-tabs { scrollbar-width:none; }
+.nb-cover > .nb-tabs::-webkit-scrollbar { display:none; }
+.nb-left {
+  background:
+    linear-gradient(90deg, #fff8ec66 0%, #00000000 18%, #00000000 70%, #7a573f30 88%, #4a301f5c 100%),
+    radial-gradient(18% 12% at 78% 82%, #b98f5a26, transparent 70%),
+    radial-gradient(9% 6% at 22% 70%, #a8845226, transparent 70%),
+    var(--noise),
+    radial-gradient(130% 110% at 50% 40%, #00000000 52%, #b98f5a40 100%),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/1.25rem 1.25rem,
+    linear-gradient(var(--grid) 1px,transparent 1px) 0 .62rem/1.25rem 1.25rem,
+    var(--paper);
+}
+.nb-right {
+  background:
+    linear-gradient(90deg, #4a301f52 0%, #7a573f2b 10%, #00000000 26%, #00000000 86%, #fff8ec55 100%),
+    radial-gradient(14% 10% at 30% 88%, #b98f5a22, transparent 70%),
+    radial-gradient(7% 5% at 70% 18%, #a8845220, transparent 70%),
+    var(--noise),
+    radial-gradient(130% 110% at 50% 40%, #00000000 52%, #b98f5a40 100%),
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/1.25rem 1.25rem,
+    linear-gradient(var(--grid) 1px,transparent 1px) 0 .62rem/1.25rem 1.25rem,
+    var(--paper);
+}
+.nb-book::after { width:4.5rem; background:linear-gradient(90deg,#00000000,#3a241a33 35%,#2a180f73 50%,#3a241a33 65%,#00000000); }
+.nb-left { border-top-left-radius:1.1rem .5rem; }
+.nb-right { border-top-right-radius:1.1rem .5rem; }
+
+/* The USB box rests on the counter to the right, larger, with a real case and its cable leaving the frame. */
+@media (min-width:44.01rem) {
+  .notebook.with-beside .nb-cover { width:min(60vw,58rem); margin-right:clamp(13rem,18vw,19rem); }
+  .notebook.with-beside .nb-beside { right:4vw; bottom:.4rem; width:clamp(13rem,15vw,17rem); filter:none; }
+}
+.nb-beside .bs-device { width:100%; padding:12px 12px 22px; border-radius:14px;
+  background:linear-gradient(160deg,#2a2f3a 0%,#12151c 40%,#07080b 100%);
+  box-shadow:inset 0 1px 0 #ffffff22, 0 7px 0 #040507, 0 26px 34px #000000b3, 0 6px 12px #00000080; }
+.nb-beside .bs-device::after { content:""; position:absolute; left:8%; right:8%; bottom:-34px; height:30px; border-radius:50%; background:radial-gradient(closest-side,#000000a6,transparent); z-index:-1; }
+.nb-beside .bs-screen { padding:.8rem .85rem; gap:.55rem; font-size:.82rem; border-radius:3px; box-shadow:inset 0 0 0 1px #00000080, inset 0 0 18px #00000059; }
+.nb-beside .bs-head { font-size:.7rem; }
+.nb-beside .bs-title { font-size:1.25rem; line-height:1.2; }
+.nb-beside .bs-body { font-size:.92rem; line-height:1.35; flex:0 1 auto; }
+.nb-beside .bs-bird { width:78%; margin-top:auto; margin-bottom:.4rem; }
+.nb-beside .bs-silk { font-size:.55rem; }
+.nb-beside .bs-cable { width:30vw; height:.55rem; margin-top:-.28rem; top:62%; border-radius:0; background:linear-gradient(#3a3f4a,#16181d); box-shadow:0 6px 10px #00000080; }
+.nb-beside .bs-cable::before { content:""; position:absolute; left:0; top:-.35rem; width:1.4rem; height:1.25rem; border-radius:.2rem; background:linear-gradient(#4a505c,#20232a); }
+@media (min-width:44.01rem) { .notebook.with-beside .nb-scene { max-width:none; } }
+@media (min-width:44.01rem) {
+  /* With the box on the counter the dock follows the book, so it never runs into the device. */
+  .notebook.with-beside .nb-toolbar { width:min(60vw,58rem); left:calc(50% - clamp(13rem,18vw,19rem) / 2); }
+}
+@media (min-width:44.01rem) and (max-height:820px) {
+  .notebook { padding-top:8rem; }
+  .nb-page { padding-top:1.4rem; padding-bottom:1rem; min-height:calc(100svh - 8rem - var(--dock-zone) - 2.4rem); }
+  .nb-name { font-size:2.2rem; margin-bottom:.3rem; }
+  .nb-line { font-size:1.4rem; min-height:2.45rem; }
+  .nb-bird { width:5rem; height:3rem; margin-top:-1.2rem; }
+  .nb-balance strong { font-size:2rem; }
+  .nb-balance span { font-size:1.35rem; }
+}
+/* The hero is pulled up under the header (−7.4rem) but starts below its ~5rem bar, so +2.4rem reaches the screen's bottom. */
+@media (min-width:44.01rem) { .notebook { height:calc(100svh + 2.4rem); } }
+@media (min-width:44.01rem) {
+  .nb-balance { max-width:100%; box-sizing:border-box; padding:.5rem clamp(.6rem,1.4vw,1.6rem); }
+  .nb-balance strong { font-size:clamp(1.35rem,2.4vw,2.5rem); }
+  .nb-balance span { font-size:clamp(1rem,1.6vw,1.7rem); }
+}
+@media (min-width:44.01rem) and (max-width:1180px) {
+  .notebook.with-beside .nb-beside { display:none; }
+  .notebook.with-beside .nb-cover { width:min(80vw,72rem); margin-right:0; }
+  .notebook.with-beside .nb-toolbar { width:min(60rem,94vw); left:50%; }
+}
