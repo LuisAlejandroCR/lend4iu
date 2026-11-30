@@ -707,3 +707,14 @@ body { overflow-x:clip; }
   .notebook.with-beside .nb-cover { width:min(80vw,72rem); margin-right:0; }
   .notebook.with-beside .nb-toolbar { width:min(60rem,94vw); left:50%; }
 }
+
+/* Pass 12: a finer copper hummingbird (lines and logo), stronger graph paper, ink that bleeds a little. */
+.nb-bird { stroke-width:1.7; }
+.nb-bird .wing { fill:#e7b7a340; }
+.brand { display:inline-flex; align-items:center; gap:.4rem; }
+.brand-bird { width:2rem; height:1.25rem; fill:none; stroke:#c27e5f; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.brand-bird .wing { fill:#e7b7a355; }
+.brand-bird circle { fill:#c27e5f; stroke:none; }
+.notebook { --grid:#a9b7c4a6; }
+.nb-line .nb-text, .nb-name, .nb-balance { text-shadow:0 0 .6px currentColor, .3px .2px 0 #4c302d26; }
+.nb-line.pencil .nb-text { text-shadow:.4px .3px 0 #9a958f88, -.3px 0 0 #6f6a6488; }

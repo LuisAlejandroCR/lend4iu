@@ -53,15 +53,17 @@ const ORIGIN_KEY = {
   manual: 'originManual',
 } as const;
 
-function Hummingbird({ class: cls }: { class: string }) {
+export function Hummingbird({ class: cls }: { class: string }) {
   return (
-    <svg class={cls} viewBox="0 0 72 44" aria-hidden="true" focusable="false">
-      <path class="wing" d="M31 21c-3-9 1-17 12-20-1 4-2 7-4 10 3-2 6-3 9-3-3 5-8 10-14 13" />
-      <path d="M50 14 71 10" />
-      <path d="M43 11c3-3 8-2 8 2 0 4-4 6-7 6" />
-      <path d="M44 19c-6 5-14 8-23 9-6 1-11 3-15 6 4-1 8-1 11 0" />
-      <path d="M7 34 2 42M11 33l-2 9" />
-      <circle cx="46.5" cy="12.5" r="1.1" />
+    <svg class={cls} viewBox="0 0 64 40" aria-hidden="true" focusable="false">
+      <path class="wing" d="M27 19c-3-7-1-13 6-17 0 5 1 9 3 13" />
+      <path class="wing" d="M31 18c1-6 5-11 12-12-2 5-5 9-8 12" />
+      <path d="M13 25c6-6 15-8 23-7 4 0 7 2 8 4" />
+      <path d="M38 18c1-3 5-4 7-2 1 1 2 3 1 5" />
+      <path d="M46 20l16-4" />
+      <path d="M13 25c8 3 16 3 24-1" />
+      <path d="M13 25 4 30M14 26l-7 7" />
+      <circle cx="42" cy="18.6" r=".9" />
     </svg>
   );
 }
