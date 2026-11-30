@@ -121,6 +121,8 @@ describe('App', () => {
     fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a doña Rosa' } });
     fireEvent.click(screen.getByTestId('propose-btn'));
     await waitFor(() => expect(screen.getByTestId('origin-badge').textContent).toBe('En el equipo'));
+    expect(norm(screen.getByTestId('balance-preview').textContent)).toContain('$ 12.000');
+    fireEvent.click(screen.getByTestId('edit-btn'));
     expect((screen.getByTestId('draft-amount') as HTMLInputElement).value).toBe('12000');
     expect((await store.load()).movements).toHaveLength(0);
   });

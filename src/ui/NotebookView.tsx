@@ -27,6 +27,10 @@ interface Props {
   readonly onNew: () => void;
   /** Floating card over the right page (the review form while a draft is open). */
   readonly floating?: ComponentChildren;
+  /** One input bar under the book: voice, typed phrase, manual entry. */
+  readonly dock?: ComponentChildren;
+  /** Small print under the dock: examples, AI status, privacy notice. */
+  readonly dockNotes?: ComponentChildren;
 }
 
 /** Blurred shop photos in public/notebook; one per customer page, cross-faded. */
@@ -58,7 +62,7 @@ function Hummingbird({ class: cls }: { class: string }) {
   );
 }
 
-export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onReverse, onNew, floating }: Props) {
+export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onReverse, onNew, floating, dock, dockNotes }: Props) {
   const [filter, setFilter] = useState<LineFilter>('all');
   const seen = useRef<Set<string> | null>(null);
   const fresh = new Set<string>();
@@ -181,15 +185,17 @@ export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onR
       )}
       {/* Keyed and in the same tree position with or without customers, so the form keeps its state when the first one is added. */}
       {floating && <div key="float" class={customer ? 'nb-float' : 'nb-float solo'}>{floating}</div>}
-      {customer && (
-        <div key="toolbar" class="nb-toolbar">
+      <div key="toolbar" class="nb-toolbar">
+        <div class="nb-dock">
+          {dock}
           {reversible && (
             <button type="button" class="nb-pill" data-testid="reverse-btn" onClick={() => onReverse(reversible)}>
               {t('reverseBtn')}
             </button>
           )}
         </div>
-      )}
+        {dockNotes && <div class="nb-notes">{dockNotes}</div>}
+      </div>
     </section>
   );
 }

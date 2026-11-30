@@ -321,9 +321,37 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         <ErrorBoundary message={t('renderError')}>
           <NotebookView ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
             onNew={manualClick}
+          dock={<>
+              <VoiceControl variant="dock" extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
+                {...(voicePlatform ? { platform: voicePlatform } : {})}
+                getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
+              <form class="nb-compose" data-testid="capture-shell" aria-labelledby="capture-title" onSubmit={(event) => { event.preventDefault(); void propose(); }}>
+                <h2 id="capture-title" class="sr-only">{t('captureTitle')}</h2>
+                <label for="capture-input" class="sr-only">{t('captureLabel')}</label>
+                <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input" placeholder={t('captureLabel')}
+                  value={text} maxLength={MAX_PHRASE_LENGTH} aria-describedby="capture-notice" onInput={(event) => setText(event.currentTarget.value)} />
+                <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>{proposing ? t('reading') : t('propose')}</button>
+                <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>{t('manual')}</button>
+              </form>
+            </>}
+          dockNotes={<>
+              <div class="chips" role="group" aria-label={t('captureExamples')}>
+                {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
+              </div>
+              {canPrepare ? (
+                <button type="button" class="pill" data-testid="ai-status" onClick={() => {
+                  setDevice('downloading');
+                  extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
+                }}>{aiLabel}</button>
+              ) : (
+                <span class="pill" data-testid="ai-status">{aiLabel}</span>
+              )}
+              <p class="nb-notice" id="capture-notice" data-testid="capture-notice">{isDemo ? t('demoNotice') : t('privateNotice')}</p>
+              {proposing && slow && <p class="nb-notice" data-testid="slow-hint">{t('slowHint')}</p>}
+            </>}
             floating={draft ? (
               <ErrorBoundary message={t('renderError')}>
-                <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
+                <ReviewForm variant="sheet" key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
                   onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />
               </ErrorBoundary>
             ) : null}
@@ -332,51 +360,6 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         </ErrorBoundary>
         <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status"><span key={statusText}>{statusText}</span></div>
 
-        <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
-          {...(voicePlatform ? { platform: voicePlatform } : {})}
-          getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
-
-
-        <details class="capture-shell" data-testid="capture-shell" open={!draft}>
-        <summary hidden={!draft}>{t('captureAlternative')}</summary>
-        <section class="card capture" aria-labelledby="capture-title">
-          <h2 id="capture-title">{t('captureTitle')}</h2>
-          <form onSubmit={(event) => { event.preventDefault(); void propose(); }}>
-            <label for="capture-input">{t('captureLabel')}</label>
-            <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input"
-              value={text} maxLength={MAX_PHRASE_LENGTH} aria-describedby="capture-notice" onInput={(event) => setText(event.currentTarget.value)} />
-            <p class="hint" id="capture-notice" data-testid="capture-notice">{isDemo ? t('demoNotice') : t('privateNotice')}</p>
-            <div class="chips" role="group" aria-label={t('captureExamples')}>
-              {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
-            </div>
-            <div class="row">
-              <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>{proposing ? t('reading') : t('propose')}</button>
-              <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>{t('manual')}</button>
-            </div>
-            {proposing && slow && <p class="hint" data-testid="slow-hint">{t('slowHint')}</p>}
-          </form>
-        </section>
-        </details>
-
-        <div class="model-status">
-          {canPrepare ? (
-            <button
-              type="button"
-              class="pill"
-              data-testid="ai-status"
-              onClick={() => {
-                setDevice('downloading');
-                extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
-              }}
-            >
-              {aiLabel}
-            </button>
-          ) : (
-            <span class="pill" data-testid="ai-status">
-              {aiLabel}
-            </span>
-          )}
-        </div>
 
 
       </main>

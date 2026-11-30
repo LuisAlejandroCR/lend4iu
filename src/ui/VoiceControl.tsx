@@ -1,3 +1,6 @@
+// VoiceControl.tsx: hands-free voice session — mic toggle, phase, transcript and disclosure, as a card or a notebook dock pill.
+// The session logic lives in voice/session.ts; this file only renders and starts or stops it.
+
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PhraseExtractor } from '../ai/types.js';
 import type { Lang, T } from '../i18n/index.js';
@@ -18,6 +21,8 @@ interface Props {
   getReview(): VoiceReview | null;
   propose(text: string, amountOnly: boolean, signal: AbortSignal): Promise<void>;
   cancel(): void;
+  /** 'dock': compact mic pill for the notebook's bottom bar; 'card': the original standalone card. */
+  variant?: 'card' | 'dock';
 }
 
 export function VoiceControl(props: Props) {
@@ -68,6 +73,28 @@ export function VoiceControl(props: Props) {
     } finally {
       if (controller.current === active) { controller.current = null; setPhase(null); }
     }
+  }
+
+  if (props.variant === 'dock') {
+    return (
+      <div class={`voice-dock${phase ? ' live' : ''}`}>
+        {(transcript || error) && (
+          <div class="voice-bubble">
+            {transcript && <p class="voice-transcript" data-testid="voice-transcript">“{transcript}”</p>}
+            {error && <p role="alert" class="warn" data-testid="voice-error">{props.t('voiceFailure')}</p>}
+          </div>
+        )}
+        <button type="button" class="voice-mic" data-testid="voice-toggle" disabled={!phase && !!reason} title={reason ?? props.t('voiceDemoNotice')}
+          aria-describedby="voice-disclosure" onClick={() => phase ? stop() : void start()}>
+          <span class={`voice-mark${phase ? ' active' : ''}`} aria-hidden="true"><span /><span /><span /><span /><span /></span>
+          <span class="voice-mic-text">
+            <strong>{props.t(phase ? 'voiceStop' : 'voiceStart')}</strong>
+            <small class="voice-phase" data-testid="voice-phase" role="status" aria-live="polite">{phase ? props.t(`voicePhase_${phase}`) : props.t('voiceIdle')}</small>
+          </span>
+        </button>
+        <p class="sr-only" id="voice-disclosure">{reason ?? props.t('voiceDemoNotice')}</p>
+      </div>
+    );
   }
 
   return (

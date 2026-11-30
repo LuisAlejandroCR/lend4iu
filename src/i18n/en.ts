@@ -177,5 +177,11 @@ export const en: Record<MessageKey, string> = {
   filterReversal: 'Reversals',
   notebookEarlier: '… and {count} earlier in the CSV',
   moreLabel: 'More options',
+  sheetHeard: 'I heard:',
+  sheetManual: 'You are writing:',
+  sheetLineCharge: 'Charge {amount} to {name}',
+  sheetLinePayment: 'Payment {amount} from {name}',
+  sheetAsk: 'Confirm?',
+  sheetEdit: 'Edit',
   loadError: 'Could not open the notebook on this device.',
 };

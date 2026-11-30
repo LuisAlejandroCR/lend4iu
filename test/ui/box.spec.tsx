@@ -98,7 +98,7 @@ describe('USB box', () => {
     await act(async () => box.emit('button', { press: 'short' }));
     expect(box.commands).toContain('listen');
     await act(async () => box.emit('audio', clip));
-    await screen.findByTestId('draft-amount');
+    await screen.findByTestId('save-btn');
     expect(transcribe).toHaveBeenCalledTimes(1);
     expect(transcribe.mock.calls[0]?.[0]).toMatchObject({ book: 'demo', lang: 'es' });
     await waitFor(() => expect(box.last?.state).toBe('review'));
@@ -141,7 +141,7 @@ describe('USB box', () => {
     await act(async () => box.emit('audio', clip));
     await waitFor(() => expect(box.last?.state).toBe('error'));
     expect(box.last?.title).toBe('No te entendí');
-    expect(screen.queryByTestId('draft-amount')).toBeNull();
+    expect(screen.queryByTestId('save-btn')).toBeNull();
     expect(store.confirmCalls).toHaveLength(0);
   });
 
@@ -154,7 +154,7 @@ describe('USB box', () => {
     await act(async () => box.emit('audio', clip));
     await waitFor(() => expect(box.last?.state).toBe('error'));
     expect(box.last?.title).toBe('No te entendí');
-    expect(screen.queryByTestId('draft-amount')).toBeNull();
+    expect(screen.queryByTestId('save-btn')).toBeNull();
   });
 
   it('private book: audio never reaches transcribe', async () => {

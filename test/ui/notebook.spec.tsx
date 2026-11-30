@@ -155,3 +155,28 @@ describe('NotebookView floating slot', () => {
     expect(screen.getByTestId('probe')).toBe(before);
   });
 });
+
+describe('confirmation sheet', () => {
+  const extractor: PhraseExtractor = {
+    configured: true,
+    deviceStatus: async () => 'available',
+    prepareDevice: async () => 'available',
+    extract: async () => ({ ok: true, raw: { kind: 'charge', customerRef: 'Rosa', amountCop: 12000 }, origin: 'on_device', latencyMs: 1 }),
+  };
+
+  it('asks in one handwritten line, keeps the balance until Confirmar, and saves once', async () => {
+    const store = createMemoryStore({ customers: [{ id: 'rosa', alias: 'Rosa' }] });
+    render(<App store={store} extractor={extractor} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a Rosa' } });
+    fireEvent.click(screen.getByTestId('propose-btn'));
+    await waitFor(() => expect(norm(document.querySelector('.sheet-line')?.textContent)).toBe('Fiado $ 12.000 a Rosa'));
+    expect(screen.queryByTestId('draft-amount')).toBeNull();
+    expect(screen.queryByTestId('new-customer-details')).toBeNull();
+    expect(norm(screen.getByTestId('nb-balance').textContent)).toContain('$ 0');
+    fireEvent.click(screen.getByTestId('save-btn'));
+    fireEvent.click(screen.getByTestId('save-btn'));
+    await waitFor(() => expect(norm(screen.getByTestId('nb-balance').textContent)).toContain('$ 12.000'));
+    expect((await store.load()).movements).toHaveLength(1);
+  });
+});

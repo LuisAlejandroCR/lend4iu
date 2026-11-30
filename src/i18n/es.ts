@@ -175,6 +175,12 @@ export const es = {
   filterReversal: 'Reversiones',
   notebookEarlier: '… y {count} anteriores en el CSV',
   moreLabel: 'Más opciones',
+  sheetHeard: 'Te escuché:',
+  sheetManual: 'Vas a anotar:',
+  sheetLineCharge: 'Fiado {amount} a {name}',
+  sheetLinePayment: 'Abono {amount} de {name}',
+  sheetAsk: '¿Confirmo?',
+  sheetEdit: 'Corregir',
   loadError: 'No se pudo abrir la libreta en este dispositivo.',
 } as const;
 

@@ -10,12 +10,15 @@ test('A7 English UI and English phrases reach $ 7.000', async ({ page }) => {
   await expect(page.getByTestId('manual-btn')).toHaveText('Manual entry');
   await expect(page.getByLabel('Type what happened…')).toBeVisible();
   await propose(page, 'Lend twelve thousand to Rosa');
+  await expect(page.locator('.sheet-line')).toHaveText(/Charge \$\s12\.000 to Rosa Pérez/);
+  await page.getByTestId('edit-btn').click();
   await expect(page.getByTestId('draft-kind-charge')).toBeChecked();
   await expect(page.getByTestId('draft-amount')).toHaveValue('12000');
   await expect(page.getByRole('heading', { name: 'Review before saving' })).toBeVisible();
   await expect(page.getByTestId('origin-badge')).toHaveText('Unverified');
   await save(page);
   await propose(page, 'Rosa paid five thousand');
+  await page.getByTestId('edit-btn').click();
   await expect(page.getByTestId('draft-kind-payment')).toBeChecked();
   await save(page);
   await expect(balance(page)).toHaveText(/\$\s7\.000/);
@@ -28,6 +31,7 @@ test('A7b English validation message when the amount is missing', async ({ page 
   await open(page);
   await page.getByTestId('lang-toggle').click();
   await propose(page, 'Rosa paid five thousand');
+  await page.getByTestId('edit-btn').click();
   await page.getByTestId('draft-amount').fill('');
   await expect(page.getByTestId('save-btn')).toBeDisabled();
   await expect(page.getByTestId('missing-hint')).toContainText('Missing:');

@@ -25,6 +25,8 @@ export interface DraftInit {
 export type StatusTone = 'ok' | 'error' | 'info';
 
 interface Props {
+  /** 'sheet': a short handwritten confirmation slip; the full fields open only when something is missing or on Corregir. */
+  readonly variant?: 'card' | 'sheet';
   readonly init: DraftInit;
   readonly ledger: LedgerState;
   readonly store: LedgerStore;
@@ -60,7 +62,7 @@ export function parseAmountText(text: string): AmountParse {
   return value > 0 ? { status: 'ok', value } : { status: 'invalid' };
 }
 
-export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, onDone, onCancel, onVoiceReview }: Props) {
+export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, onDone, onCancel, onVoiceReview, variant = 'card' }: Props) {
   const [kind, setKind] = useState<MovementKind | ''>(init.kind);
   const [customerId, setCustomerId] = useState(init.customerId);
   const [amountText, setAmountText] = useState(init.amountText);
@@ -70,6 +72,7 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
   const [failedBefore, setFailedBefore] = useState(false);
   const [showNewCustomer, setShowNewCustomer] = useState(!ledger.customers.length || !!init.notFoundRef);
   const busy = useRef(false);
+  const [editing, setEditing] = useState(variant === 'card');
 
   const parsed = parseAmountText(amountText);
   const amount = parsed.status === 'ok' ? parsed.value : undefined;
@@ -165,11 +168,37 @@ export function ReviewForm({ init, ledger, store, t, newId, onLedger, onStatus, 
     return () => onVoiceReview(null);
   }, [onVoiceReview, canSave, kind, customer, amount, note, nextBalance, currentBalance, ledger, store, t]);
 
+  useLayoutEffect(() => {
+    if (missing.length > 0 && !editing) setEditing(true);
+  }, [missing.length, editing]);
+
   const saveLabel = saving ? t('saving') : failedBefore ? t('retry') : t('save');
+
+  if (!editing && kind !== '' && customer && amountValid && currentBalance !== null && nextBalance !== null) {
+    return (
+      <form class="review sheet" aria-labelledby="review-title" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <h2 class="sr-only" id="review-title">{t('reviewTitle')}</h2>
+        <span class={`sheet-stamp badge origin-${init.origin}`} data-testid="origin-badge">{t(ORIGIN_KEY[init.origin])}</span>
+        <p class="sheet-heard">{init.origin === 'manual' ? t('sheetManual') : t('sheetHeard')}</p>
+        <p class="sheet-line">{t(kind === 'charge' ? 'sheetLineCharge' : 'sheetLinePayment', { amount: formatCop(amount), name: customer.alias })}</p>
+        {note.trim() && <p class="sheet-note">{note.trim()}</p>}
+        <p class="sheet-balance" role="group" aria-label={preview ?? ''} data-testid="balance-preview">
+          {t('notebookBalance')}: {formatCop(currentBalance)} → <strong>{nextBalance < 0 ? '—' : formatCop(nextBalance)}</strong>
+        </p>
+        {exceeds && <p class="warn">{exceeds}</p>}
+        <p class="sheet-ask">{t('sheetAsk')}</p>
+        <div class="sheet-actions">
+          <button type="button" class="secondary" data-testid="edit-btn" onClick={() => setEditing(true)}>{t('sheetEdit')}</button>
+          <button type="button" class="ghost" data-testid="cancel-btn" onClick={onCancel}>{t('cancel')}</button>
+          <button type="submit" class="primary" data-testid="save-btn" disabled={!canSave}>{saving ? t('saving') : failedBefore ? t('retry') : t('confirm')}</button>
+        </div>
+      </form>
+    );
+  }
 
   return (
     <form
-      class="card review"
+      class={variant === 'sheet' ? 'review sheet editing' : 'card review'}
       aria-labelledby="review-title"
       noValidate
       onSubmit={(event) => {
