@@ -761,3 +761,5 @@ body { overflow-x:clip; }
   .notebook.with-beside .nb-float:not(.solo) { right:calc(4vw + clamp(13rem,15vw,17rem) + 2.5rem); }
 }
 .nb-beside .bs-bird, .bs-bird { width:auto !important; max-width:52%; max-height:34%; margin:auto auto .4rem; }
+/* Phones: the confirmation sheet asks the same question as the box, so the virtual box steps aside while it is open. */
+@media (max-width:44rem) { .notebook:has(.nb-float) .nb-beside:has(.vbox) { display:none; } }
