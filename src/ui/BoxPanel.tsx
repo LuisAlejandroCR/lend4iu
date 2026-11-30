@@ -1,5 +1,5 @@
-// BoxPanel.tsx: small card for the optional ESP32 USB box — connect button and connection status.
-// Hidden behind a one-line note when Web Serial is unsupported; the web app never depends on the box.
+// BoxPanel.tsx: header pill for the optional ESP32 USB box — connect button and connection status.
+// Shows a one-line note when Web Serial is unsupported; the web app never depends on the box.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { BoxConnection, BoxStatus } from '../device/box.js';
@@ -16,23 +16,24 @@ export function BoxPanel({ box, t }: { box: BoxLike; t: T }) {
 
   if (status === 'unsupported') {
     return (
-      <p class="hint box-note" data-testid="box-unsupported">
+      <span class="sr-only" data-testid="box-unsupported" title={t('boxUnsupported')}>
         {t('boxUnsupported')}
-      </p>
+      </span>
     );
   }
   const connected = status === 'connected';
+  const label = status === 'connecting' ? t('boxConnecting') : connected ? t('boxConnected') : t('boxDisconnected');
   return (
-    <section class="card box-panel" aria-labelledby="box-title">
-      <h2 id="box-title">{t('boxTitle')}</h2>
-      <p class="hint" data-testid="box-status" role="status">
-        {status === 'connecting' ? t('boxConnecting') : connected ? t('boxConnected') : t('boxDisconnected')}
-      </p>
-      {!connected && (
-        <button type="button" class="secondary" data-testid="box-connect" disabled={status === 'connecting'} onClick={() => void box.connect()}>
-          {t('boxConnect')}
+    <div class={`box-pill${connected ? ' on' : ''}`} role="group" aria-label={t('boxTitle')}>
+      <span class="box-dot" aria-hidden="true" />
+      <span class="sr-only" data-testid="box-status" role="status">{label}</span>
+      {connected ? (
+        <span aria-hidden="true">{label}</span>
+      ) : (
+        <button type="button" data-testid="box-connect" disabled={status === 'connecting'} onClick={() => void box.connect()}>
+          {status === 'connecting' ? t('boxConnecting') : t('boxConnect')}
         </button>
       )}
-    </section>
+    </div>
   );
 }

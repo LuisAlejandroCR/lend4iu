@@ -52,7 +52,7 @@ Tamaños con ese FQBN (partición de app de 3 145 728 bytes, RAM estática de 32
 | t2_screen | 340 727 B (10 %) | 23 780 B (7 %) |
 | t3_button | 302 600 B (9 %) | 22 824 B (6 %) |
 | t4_mic | 331 332 B (10 %) | 29 328 B (8 %) |
-| lend4iu-box (Colibrí, `0.2-colibri`) | 2 454 743 B (78 %) | 39 060 B (11 %) |
+| lend4iu-box (Colibrí, `0.2.1-colibri`) | 2 455 019 B (78 %) | 39 060 B (11 %) |
 
 El tamaño del firmware lo dominan las fuentes `lgfxJapanGothic` (7 tamaños, 12 a 40); el sprite de 150 KB va en PSRAM, no en RAM estática.
 
@@ -113,7 +113,7 @@ de movimiento y el cliente. Cualquier otro título o cuerpo se dibuja tal cual l
 Un colibrí cobre dibujado en código (`ink_bird.h`): seis caminos de curvas cuadráticas (cola, cuerpo, garganta,
 dos alas, pluma) que se rellenan por barrido par-impar en un sprite de 200×124×16 bit (49 600 bytes, RAM interna
 y PSRAM si no hay). Sin bitmaps. Cada estado define una pose (posición, inclinación, ángulo y pliegue de ala,
-escala); al cambiar de estado la pose anterior se mezcla con la nueva durante 220 ms con freno suave.
+escala); un punto negro de 4 px marca el ojo (`drawEye`). Al cambiar de estado la pose anterior se mezcla con la nueva durante 220 ms con freno suave.
 
 | Estado | Qué hace el colibrí |
 |---|---|
@@ -148,7 +148,7 @@ Verificado en la pantalla real (2026-11-22): tildes, ñ y ¿ salen bien. Si alg�
 
 | Regla | Qué hace el firmware |
 |---|---|
-| Al arrancar | `{"t":"hello","fw":"lend4iu-box/0.2-colibri"}` (`0.1` antes de Colibrí; la web no compara la versión); se repite cada 3 s hasta recibir la primera línea de la web (la web puede abrir el puerto después del arranque) y al detectar que el host abre el puerto |
+| Al arrancar | `{"t":"hello","fw":"lend4iu-box/0.2.1-colibri"}` (`0.1` antes de Colibrí, `0.2` antes del ojo; la web no compara la versión); se repite cada 3 s hasta recibir la primera línea de la web (la web puede abrir el puerto después del arranque) y al detectar que el host abre el puerto |
 | `listen` | Enciende el I2S del micrófono, descarta 100 ms de arranque del INMP441 y empieza a enviar. `listen` repetido se ignora. El LED GPIO 8 queda encendido mientras graba |
 | `audio` | `{"t":"audio","seq":n,"pcm":"<base64 s16le>"}`, 100 ms = 3200 bytes por trozo, 16 kHz mono; `seq` empieza en 0 y sube de 1 en 1 (lo que exige `AudioAssembler.push`) |
 | `stop` | Envía el trozo parcial pendiente y luego `audio_end`. `stop` sin grabación se ignora (no emite nada) |
@@ -168,6 +168,6 @@ Verificar un log capturado: `node firmware/tools/protocol_check.mjs captura.log`
 
 El hardware fue armado y confirmado con el operador: ver `BUILD_LOG.md` (filas 1–9) y `PINOUT.md`
 («Pantalla real»). La pantalla es 240×320 vertical (modo ILI9342, rot 1, invertida, SPI 20 MHz). El flujo
-completo con la web está documentado en la fila 8. Colibrí (`0.2-colibri`) está flasheado en COM3 y aprobado
+completo con la web está documentado en la fila 8. Colibrí (`0.2.1-colibri`, con ojo; fila 13) está flasheado en COM3. `0.2-colibri` fue aprobado
 por el operador en video: los ocho estados, la franja de 16 px y 8 s de escucha sin huecos (fila 12).
 Las filas 10 y 11 («Trazo vivo») quedan como historia: Colibrí las reemplaza.

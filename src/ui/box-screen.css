@@ -1,0 +1,65 @@
+.bs-device {
+  position: relative;
+  width: 12rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 10px 10px 18px;
+  background: #0d0f14;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.bs-screen {
+  --bs-accent: #f1bc9f;
+  aspect-ratio: 3 / 4;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  background: #1e2430;
+  color: #f2f4f8;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.62rem;
+  overflow: hidden;
+}
+.bs-head {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid #48505e;
+  color: var(--bs-accent);
+}
+.bs-title {
+  color: var(--bs-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.bs-body {
+  flex: 1;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.bs-bird {
+  width: 60%;
+  align-self: center;
+  flex: none;
+}
+.bs-silk {
+  position: absolute;
+  right: 10px;
+  bottom: 4px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.5rem;
+  color: #7c8494;
+}
+.bs-cable {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  width: 1.4rem;
+  height: 0.9rem;
+  margin-top: -0.45rem;
+  background: #2a2e38;
+  border-radius: 0 4px 4px 0;
+}

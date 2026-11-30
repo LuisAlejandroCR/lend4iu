@@ -77,7 +77,7 @@ describe('hands-free notebook', () => {
     fireEvent.click(screen.getByTestId('voice-toggle'));
     await waitFor(() => expect(h.close).toHaveBeenCalled(), { timeout: 5000 });
     expect((await store.load()).movements).toHaveLength(0);
-    expect(screen.getByTestId('draft-amount')).toBeTruthy();
+    expect(screen.getByTestId('save-btn')).toBeTruthy();
     expect(h.spoken.some((text) => text.startsWith('Entry saved'))).toBe(false);
     expect(h.spoken.some((text) => text.startsWith('I could not save'))).toBe(true);
   });

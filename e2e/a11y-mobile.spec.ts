@@ -59,7 +59,7 @@ test('confirm dialog closes on Escape', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('history-item')).toHaveCount(2);
-  await page.getByTestId('back-btn').click();
+  await page.getByTestId('more-btn').click();
   await page.getByTestId('reset-demo').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -117,6 +117,6 @@ test('screenshots', async ({ page }, info) => {
   await expect(page.getByTestId(`detail-balance-${ROSA}`)).toHaveText(/\$\s7\.000/);
   await shot('03-customer-detail-7000');
   await page.getByTestId('lang-toggle').click();
-  await expect(page.getByTestId('back-btn')).toContainText('Back');
+  await expect(page.getByTestId('nb-balance')).toContainText('Balance');
   await shot('04-english-view');
 });

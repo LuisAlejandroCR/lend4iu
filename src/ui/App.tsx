@@ -1,18 +1,22 @@
 // App.tsx: single-page shell — header, capture, review form, customers and detail, confirm dialogs.
 // All dependencies (store, extractor, id source, store opener) are injected so tests and e2e can drive it.
 
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { balanceOf, emptyLedger, type LedgerState, type Movement } from '../ledger/ledger.js';
 import { buildDraft, parseSuggestion } from '../ledger/suggestion.js';
 import type { BookId, LedgerStore } from '../storage/types.js';
 import type { DeviceModelStatus, PhraseExtractor } from '../ai/types.js';
 import { makeT, saveLang, type Lang, type MessageKey, type Params } from '../i18n/index.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
-import { CustomerDetail, CustomerList } from './CustomerViews.js';
 import { formatCop, randomId } from './format.js';
 import { MAX_PHRASE_LENGTH } from '../ai/prompt.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
-import { ReviewForm, type DraftInit, type StatusTone } from './ReviewForm.js';
+import { ReviewForm, parseAmountText, type DraftInit, type StatusTone } from './ReviewForm.js';
+import { Hummingbird, NotebookView } from './NotebookView.js';
+import { downloadCsv } from './csv.js';
+import { mirrorBox, type BoxCard } from './boxMirror.js';
+import { BoxScreen } from './BoxScreen.js';
+import { PrivateCover } from './PrivateCover.js';
 import { VoiceControl } from './VoiceControl.js';
 import { BoxPanel, type BoxLike } from './BoxPanel.js';
 import { useBox } from './useBox.js';
@@ -35,7 +39,13 @@ export interface AppProps {
 type Pending = { readonly type: 'reverse'; readonly target: Movement } | { readonly type: 'reset' } | null;
 
 export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp }: AppProps) {
-  const [box] = useState<BoxLike>(() => boxProp ?? new BoxConnection());
+  const [realBox] = useState<BoxLike>(() => boxProp ?? new BoxConnection());
+  // Everything talks to the mirrored box, so the web can draw exactly what the device shows.
+  const mirror = useMemo(() => mirrorBox(realBox), [realBox]);
+  const box = mirror.box;
+  const [boxCard, setBoxCard] = useState<BoxCard | null>(mirror.current());
+  useEffect(() => { setBoxCard(mirror.current()); return mirror.subscribe(setBoxCard); }, [mirror]);
+  const [showCover, setShowCover] = useState(false);
   const [boxStatus, setBoxStatus] = useState<string>(box.status);
   const [reviewSig, setReviewSig] = useState<string | null>(null);
   const [store, setStore] = useState(initialStore);
@@ -47,7 +57,8 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const [text, setText] = useState('');
   const [proposing, setProposing] = useState(false);
   const [slow, setSlow] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [pageId, setPageId] = useState<string | null>(null);
+  const moreRef = useRef<HTMLDetailsElement>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [device, setDevice] = useState<DeviceModelStatus | null>(null);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -161,7 +172,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       });
       if (built.customer.status === 'ambiguous') say('msgAmbiguous', 'info');
       else if (notFoundRef) say('msgNotFound', 'info', { name: notFoundRef });
-      else say('msgProposed', 'info');
+      else setStatus({ key: null, params: {}, tone: 'info' });
       return 'proposed';
     } catch {
       if (stale()) return 'none';
@@ -175,6 +186,12 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         setProposing(false);
       }
     }
+  }
+
+  async function submitTyped() {
+    const sent = text;
+    const outcome = await propose();
+    if (outcome === 'proposed') setText((current) => (current === sent ? '' : current));
   }
 
   async function proposeSpoken(phrase: string, amountOnly: boolean, signal: AbortSignal): Promise<'proposed' | 'unusable' | 'none'> {
@@ -210,8 +227,9 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     try {
       const next = await openStore(book);
       setStore(next);
+      if (book === 'private') setShowCover(true);
       setDraft(null);
-      setOpenId(null);
+      setPageId(null);
       setStatus({ key: null, params: {}, tone: 'info' });
     } catch {
       say('loadError', 'error');
@@ -225,7 +243,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     try {
       if (action.type === 'reset') {
         setLedger(await store.reset());
-        setOpenId(null);
+        setPageId(null);
         setDraft(null);
         say('resetDone', 'ok');
         return;
@@ -259,6 +277,15 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       ? t('aiOffline')
       : t(`aiDevice_${device ?? 'unknown'}`);
   const canPrepare = extractor.configured && online && device === 'downloadable';
+  const aiProblem = !extractor.configured || !online;
+  const aiStatus = canPrepare ? (
+    <button type="button" class="pill" data-testid="ai-status" onClick={() => {
+      setDevice('downloading');
+      extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
+    }}>{aiLabel}</button>
+  ) : (
+    <span class="pill" data-testid="ai-status">{aiLabel}</span>
+  );
   const pendingMovement = pending?.type === 'reverse' ? pending.target : null;
   const owner = pendingMovement ? ledger.customers.find((c) => c.id === pendingMovement.customerId) : undefined;
   useBox({ box, t, lang, book: store.book, extractor, online, draftId: draft?.draftId ?? null, getReview: () => voiceReview.current, reviewSig, boxStatus, proposeSpoken, closeDraft: () => setDraft(null) });
@@ -267,7 +294,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   return (
     <div class="app">
       <header class="top">
-        <p class="brand">lend4iu<span aria-hidden="true">.</span></p>
+        <p class="brand"><Hummingbird class="brand-bird" />lend4iu<span aria-hidden="true">.</span></p>
         <div class="controls">
           <div class="books" role="group" aria-label={t('bookLabel')}>
             <button
@@ -289,9 +316,25 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
               {t('bookPrivate')}
             </button>
           </div>
+          <BoxPanel box={box} t={t} />
           <button type="button" class="secondary language" data-testid="lang-toggle" aria-label={t('langToggleLabel')} onClick={toggleLang}>
             {t('langToggleText')}
           </button>
+          <details class="more" ref={moreRef}>
+            <summary data-testid="more-btn" aria-label={t('moreLabel')}>⋯</summary>
+            <div class="more-pop">
+              {!aiProblem && <div class="more-info">{aiStatus}</div>}
+              <button type="button" data-testid="export-csv" onClick={() => {
+                moreRef.current?.removeAttribute('open');
+                downloadCsv(ledger, lang, `lend4iu-${store.book}-${new Date().toISOString().slice(0, 10)}.csv`);
+              }}>{t('notebookExport')}</button>
+              {isDemo && (
+                <button type="button" data-testid="reset-demo" onClick={() => { moreRef.current?.removeAttribute('open'); setPending({ type: 'reset' }); }}>
+                  {t('resetDemo')}
+                </button>
+              )}
+            </div>
+          </details>
         </div>
       </header>
       <p class="offline" data-testid="offline-notice" role="status" hidden={online}>{online ? '' : t('offlineNotice')}</p>
@@ -300,83 +343,53 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       </div>
 
       <main>
-        {!draft && <div class="intro"><h1>{t('appTitle')}</h1><p>{t('appSubtitle')}</p></div>}
-        <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status">{statusText}</div>
-
-        <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
-          {...(voicePlatform ? { platform: voicePlatform } : {})}
-          getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
-
+        <h1 class="sr-only">{t('appTitle')}</h1>
         <ErrorBoundary message={t('renderError')}>
-        {draft && <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
-          onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />}
+          <NotebookView beside={boxStatus === 'connected' ? <BoxScreen card={boxCard ?? { state: 'idle', title: t('box.idle'), body: t('box.idleHint') }} /> : null} ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
+            onNew={manualClick}
+          dock={<>
+              <VoiceControl variant="dock" extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
+                {...(voicePlatform ? { platform: voicePlatform } : {})}
+                getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
+              <form class="nb-compose" data-testid="capture-shell" aria-labelledby="capture-title" onSubmit={(event) => { event.preventDefault(); void submitTyped(); }}>
+                <h2 id="capture-title" class="sr-only">{t('captureTitle')}</h2>
+                <label for="capture-input" class="sr-only">{t('captureLabel')}</label>
+                <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input" placeholder={t('captureLabel')}
+                  value={text} maxLength={MAX_PHRASE_LENGTH} aria-describedby="capture-notice" onInput={(event) => setText(event.currentTarget.value)} />
+                <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>{proposing ? t('reading') : t('propose')}</button>
+                <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>{t('manual')}</button>
+              </form>
+            </>}
+          dockNotes={<>
+              {isDemo && (
+                <div class="chips" role="group" aria-label={t('captureExamples')}>
+                  {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
+                </div>
+              )}
+              {aiProblem && aiStatus}
+              <p class="nb-notice" id="capture-notice" data-testid="capture-notice">{isDemo ? t('demoNotice') : t('privateNotice')}</p>
+              {proposing && slow && <p class="nb-notice" data-testid="slow-hint">{t('slowHint')}</p>}
+            </>}
+            floating={draft ? (
+              <ErrorBoundary message={t('renderError')}>
+                <ReviewForm variant="sheet" key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
+                  onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />
+              </ErrorBoundary>
+            ) : null}
+            draft={draft ? { customerId: draft.customerId, kind: draft.kind, origin: draft.origin,
+              amountCop: ((p) => (p.status === 'ok' ? p.value : null))(parseAmountText(draft.amountText)) } : null} />
         </ErrorBoundary>
+        <p class="sr-only" role="status" aria-live="polite" data-testid="draft-ready">{draft && draft.origin !== 'manual' ? t('reviewTitle') : ''}</p>
+        <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status"><span key={statusText}>{statusText}</span></div>
 
-        <details class="capture-shell" data-testid="capture-shell" open={!draft && !openId}>
-        <summary hidden={!draft && !openId}>{t('captureAlternative')}</summary>
-        <section class="card capture" aria-labelledby="capture-title">
-          <h2 id="capture-title">{t('captureTitle')}</h2>
-          <form onSubmit={(event) => { event.preventDefault(); void propose(); }}>
-            <label for="capture-input">{t('captureLabel')}</label>
-            <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input"
-              value={text} maxLength={MAX_PHRASE_LENGTH} aria-describedby="capture-notice" onInput={(event) => setText(event.currentTarget.value)} />
-            <p class="hint" id="capture-notice" data-testid="capture-notice">{isDemo ? t('demoNotice') : t('privateNotice')}</p>
-            <div class="chips" role="group" aria-label={t('captureExamples')}>
-              {(['example1', 'example2'] as const).map((key) => <button type="button" class="chip" key={key} data-testid={`chip-${key}`} onClick={() => setText(t(key))}>{t(key)}</button>)}
-            </div>
-            <div class="row">
-              <button type="submit" class="primary" data-testid="propose-btn" disabled={proposing || text.trim() === ''} aria-busy={proposing}>{proposing ? t('reading') : t('propose')}</button>
-              <button type="button" class="secondary" data-testid="manual-btn" onClick={manualClick}>{t('manual')}</button>
-            </div>
-            {proposing && slow && <p class="hint" data-testid="slow-hint">{t('slowHint')}</p>}
-          </form>
-        </section>
-        </details>
 
-        <div class="model-status">
-          {canPrepare ? (
-            <button
-              type="button"
-              class="pill"
-              data-testid="ai-status"
-              onClick={() => {
-                setDevice('downloading');
-                extractor.prepareDevice().then(setDevice, () => setDevice('unknown'));
-              }}
-            >
-              {aiLabel}
-            </button>
-          ) : (
-            <span class="pill" data-testid="ai-status">
-              {aiLabel}
-            </span>
-          )}
-        </div>
 
-        <BoxPanel box={box} t={t} />
-
-        <ErrorBoundary message={t('renderError')}>
-        {openId ? (
-          <CustomerDetail
-            ledger={ledger}
-            customerId={openId}
-            t={t}
-            lang={lang}
-            onBack={() => setOpenId(null)}
-            onReverse={(target) => setPending({ type: 'reverse', target })}
-          />
-        ) : (
-          <CustomerList ledger={ledger} t={t} onOpen={setOpenId} />
-        )}
-        </ErrorBoundary>
-
-        {isDemo && (
-          <button type="button" class="secondary reset" data-testid="reset-demo" onClick={() => setPending({ type: 'reset' })}>
-            {t('resetDemo')}
-          </button>
-        )}
       </main>
       <p class="app-footer">{t('appFooter')}</p>
+
+      {showCover && (
+        <PrivateCover labels={{ label: t('privateCoverLabel'), tag: t('privateCoverTag'), caption: t('privateCoverCaption') }} onDone={() => setShowCover(false)} />
+      )}
 
       <ConfirmDialog
         open={pending !== null}

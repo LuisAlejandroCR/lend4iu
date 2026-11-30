@@ -5,6 +5,8 @@ import { test, expect, open, propose, save, manual, a1Flow, balance, ROSA } from
 test('A1 fiado 12.000 then abono 5.000 gives $ 7.000', async ({ page }) => {
   await open(page);
   await propose(page, 'Fíele doce mil a doña Rosa');
+  await expect(page.locator('.sheet-line')).toHaveText(/Fiado \$\s12\.000 a Rosa Pérez/);
+  await page.getByTestId('edit-btn').click();
   await expect(page.getByTestId('draft-kind-charge')).toBeChecked();
   await expect(page.getByTestId('draft-customer').locator('option:checked')).toHaveText('Rosa Pérez');
   await expect(page.getByTestId('draft-amount')).toHaveValue('12000');
@@ -12,6 +14,7 @@ test('A1 fiado 12.000 then abono 5.000 gives $ 7.000', async ({ page }) => {
   await save(page);
   await expect(balance(page)).toHaveText(/\$\s12\.000/);
   await propose(page, 'Rosa abonó cinco mil');
+  await page.getByTestId('edit-btn').click();
   await expect(page.getByTestId('draft-kind-payment')).toBeChecked();
   await expect(page.getByTestId('draft-amount')).toHaveValue('5000');
   await save(page);
@@ -52,7 +55,6 @@ test('A4 double click on save creates exactly one movement', async ({ page }) =>
   await expect(balance(page)).toHaveText(/\$\s1\.000/);
   await page.getByTestId(`customer-row-${ROSA}`).click();
   await expect(page.getByTestId('history-item')).toHaveCount(1);
-  await page.getByTestId('back-btn').click();
 
   await propose(page, 'Fíele mil a Rosa');
   await page.evaluate(() => {

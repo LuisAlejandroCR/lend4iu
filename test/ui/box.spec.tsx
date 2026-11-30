@@ -98,7 +98,7 @@ describe('USB box', () => {
     await act(async () => box.emit('button', { press: 'short' }));
     expect(box.commands).toContain('listen');
     await act(async () => box.emit('audio', clip));
-    await screen.findByTestId('draft-amount');
+    await screen.findByTestId('save-btn');
     expect(transcribe).toHaveBeenCalledTimes(1);
     expect(transcribe.mock.calls[0]?.[0]).toMatchObject({ book: 'demo', lang: 'es' });
     await waitFor(() => expect(box.last?.state).toBe('review'));
@@ -141,7 +141,7 @@ describe('USB box', () => {
     await act(async () => box.emit('audio', clip));
     await waitFor(() => expect(box.last?.state).toBe('error'));
     expect(box.last?.title).toBe('No te entendí');
-    expect(screen.queryByTestId('draft-amount')).toBeNull();
+    expect(screen.queryByTestId('save-btn')).toBeNull();
     expect(store.confirmCalls).toHaveLength(0);
   });
 
@@ -154,7 +154,7 @@ describe('USB box', () => {
     await act(async () => box.emit('audio', clip));
     await waitFor(() => expect(box.last?.state).toBe('error'));
     expect(box.last?.title).toBe('No te entendí');
-    expect(screen.queryByTestId('draft-amount')).toBeNull();
+    expect(screen.queryByTestId('save-btn')).toBeNull();
   });
 
   it('private book: audio never reaches transcribe', async () => {
@@ -217,5 +217,18 @@ describe('USB box', () => {
     const store = createMemoryStore({ customers: [rosa] });
     render(<App store={store} extractor={extractor()} lang="es" />);
     expect((await screen.findByTestId('box-unsupported')).textContent).toBe('Caja USB: solo Chrome de escritorio');
+  });
+});
+
+describe('box screen beside the notebook', () => {
+  it('shows the idle screen as soon as the box connects, before any card is sent', async () => {
+    const store = createMemoryStore({ customers: [rosa] });
+    const box = new FakeBox();
+    box.status = 'disconnected';
+    render(<App store={store} extractor={extractor()} box={box} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    expect(screen.queryByTestId('box-screen')).toBeNull();
+    await act(async () => box.emit('status', 'connected'));
+    expect((await screen.findByTestId('box-screen')).getAttribute('aria-label')).toBeTruthy();
   });
 });

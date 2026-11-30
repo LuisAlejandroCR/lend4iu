@@ -1,4 +1,4 @@
-// ink_bird.h: rasterizes the approved copper hummingbird from six quadratic ink paths.
+// ink_bird.h: rasterizes the approved copper hummingbird from six quadratic ink paths plus an eye.
 // Body and wing poses are interpolated independently of the display and audio transport.
 #pragma once
 #include <algorithm>
@@ -42,6 +42,7 @@ class InkBird {
     paint(sprite, bounds, body, {-5,14}, TAIL_LINE, 0x825c59, 1.15f*s);
     paint(sprite, bounds, body, {-20,23}, BODY, 0xf2bd9d);
     paint(sprite, bounds, body, {33,-13}, THROAT, state == BoxState::Saved ? 0xadd6c5 : 0xffddae);
+    drawEye(sprite, body.map(EYE));
     paint(sprite, bounds, front, {-7,7}, WING, 0xedaa86);
     paint(sprite, bounds, front, {-9,7}, QUILL, 0x925b52, 1.25f*s);
     bounds.left = std::max(0,bounds.left); bounds.top = std::max(0,bounds.top);
@@ -101,6 +102,15 @@ class InkBird {
   inline static constexpr Curve WING[] = {{-12,-7,-25,-20},{-38,-35,-54,-45},{-48,-21,-34,-8},
     {-42,-13,-46,-17},{-33,3,-16,9},{-12,11,-7,7}};
   inline static constexpr Curve QUILL[] = {{-27,-9,-48,-37}}, TAIL_LINE[] = {{-23,29,-42,35}};
+  inline static constexpr Point EYE = {30,-17.5f};
+
+  // Plain black 4 px round eye dot (4x4 with clipped corners); stays inside the head bounds already painted.
+  static void drawEye(lgfx::LGFX_Sprite &sprite, Point eye) {
+    const int x = int(lroundf(eye.x)), y = int(lroundf(eye.y));
+    const lgfx::rgb888_t ink(20,16,16);
+    sprite.fillRect(x-1, y-2, 2, 4, ink);
+    sprite.fillRect(x-2, y-1, 4, 2, ink);
+  }
 
   template<size_t N>
   static void paint(lgfx::LGFX_Sprite &sprite, Bounds &bounds, const Transform &transform, Point start,

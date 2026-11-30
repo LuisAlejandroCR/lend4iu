@@ -121,8 +121,42 @@ describe('App', () => {
     fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a doña Rosa' } });
     fireEvent.click(screen.getByTestId('propose-btn'));
     await waitFor(() => expect(screen.getByTestId('origin-badge').textContent).toBe('En el equipo'));
+    expect(norm(screen.getByTestId('balance-preview').textContent)).toContain('$ 12.000');
+    fireEvent.click(screen.getByTestId('edit-btn'));
     expect((screen.getByTestId('draft-amount') as HTMLInputElement).value).toBe('12000');
     expect((await store.load()).movements).toHaveLength(0);
+  });
+
+  it('clears the typed phrase once a proposal opens a draft', async () => {
+    const store = createMemoryStore({ customers: [rosa] });
+    render(<App store={store} extractor={fakeExtractor()} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a doña Rosa' } });
+    fireEvent.click(screen.getByTestId('propose-btn'));
+    await screen.findByTestId('origin-badge');
+    await waitFor(() => expect((screen.getByTestId('capture-input') as HTMLInputElement).value).toBe(''));
+  });
+
+  it('keeps the typed phrase when extraction fails', async () => {
+    const store = createMemoryStore({ customers: [rosa] });
+    const extractor = fakeExtractor({ extract: async () => ({ ok: false, error: 'timeout' }) });
+    render(<App store={store} extractor={extractor} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a Rosa' } });
+    fireEvent.click(screen.getByTestId('propose-btn'));
+    await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('La IA tardó demasiado'));
+    expect((screen.getByTestId('capture-input') as HTMLInputElement).value).toBe('Fíele doce mil a Rosa');
+  });
+
+  it('does not show the redundant proposal toast but announces the draft politely', async () => {
+    const store = createMemoryStore({ customers: [rosa] });
+    render(<App store={store} extractor={fakeExtractor()} lang="es" />);
+    await screen.findByTestId('customer-row-rosa');
+    fireEvent.input(screen.getByTestId('capture-input'), { target: { value: 'Fíele doce mil a doña Rosa' } });
+    fireEvent.click(screen.getByTestId('propose-btn'));
+    await screen.findByTestId('origin-badge');
+    expect(screen.getByTestId('save-status').textContent).not.toContain('Revisa la propuesta');
+    await waitFor(() => expect(screen.getByTestId('draft-ready').textContent).toBe('Revisar antes de guardar'));
   });
 
   it('toggles to English labels', async () => {
