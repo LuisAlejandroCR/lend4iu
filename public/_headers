@@ -1,0 +1,9 @@
+# _headers: Cloudflare Pages response headers for every route (security basics; no CSP yet, Firebase hosts still to list).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: microphone=(self), serial=(self), camera=(), geolocation=()
+
+/sw.js
+  Cache-Control: no-cache
