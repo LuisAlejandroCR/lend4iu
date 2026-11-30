@@ -14,6 +14,8 @@ export interface VoiceReview {
 export interface VoiceSession {
   /** Resolves null after silence. No audio is submitted in that case. */
   listen(signal: AbortSignal): Promise<AudioClip | null>;
+  /** Ends the turn being recorded right now and submits it; no-op when not recording. */
+  endTurn?(): void;
   speak(text: string, lang: Lang, signal: AbortSignal): Promise<void>;
   close(): void;
 }

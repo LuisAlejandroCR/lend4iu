@@ -37,6 +37,7 @@ export const browserVoice: VoicePlatform = {
     }
     let closed = false;
     let cancelListen: (() => void) | undefined;
+    let finishTurn: (() => void) | undefined;
     const close = () => {
       if (closed) return;
       closed = true;
@@ -51,6 +52,7 @@ export const browserVoice: VoicePlatform = {
 
     return {
       close,
+      endTurn: () => finishTurn?.(),
       listen(turnSignal) {
         if (closed || turnSignal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
         return new Promise((resolve, reject) => {
@@ -74,6 +76,7 @@ export const browserVoice: VoicePlatform = {
             analyser.disconnect();
             turnSignal.removeEventListener('abort', abort);
             cancelListen = undefined;
+            finishTurn = undefined;
           };
           const abort = () => {
             aborted = true;
@@ -82,6 +85,7 @@ export const browserVoice: VoicePlatform = {
             cleanup();
           };
           cancelListen = abort;
+          finishTurn = () => { clearInterval(interval); if (current.state !== 'inactive') current.stop(); };
           turnSignal.addEventListener('abort', abort, { once: true });
           current.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
           current.onerror = () => {

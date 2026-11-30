@@ -2,6 +2,8 @@
      estado, límites, cómo correrlo, uso de IA, referencias y equipo. No contiene el plan ni los criterios
      (docs/internal/plan.md, privado), ni el texto de Devpost, ni el firmware en detalle (firmware/README.md). -->
 
+<p align="center"><img src="docs/media/banner.jpg" alt="lend4iu: la libreta de fiado, con IA que propone y nunca decide" width="900"></p>
+
 <p align="center">
   <a href="https://lend4iu.pages.dev"><img src="docs/media/notebook-confirm.jpg" alt="The lend4iu notebook on a shop counter: an AI proposal written in pencil with an 'In the cloud' stamp, and a paper slip asking to confirm a 12,000 COP credit sale to Rosa" width="760"></a>
 </p>

@@ -12,7 +12,7 @@ import { formatCop, randomId } from './format.js';
 import { MAX_PHRASE_LENGTH } from '../ai/prompt.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { ReviewForm, parseAmountText, type DraftInit, type StatusTone } from './ReviewForm.js';
-import { Hummingbird, NotebookView } from './NotebookView.js';
+import { NotebookView } from './NotebookView.js';
 import { downloadCsv } from './csv.js';
 import { mirrorBox, type BoxCard } from './boxMirror.js';
 import { BoxScreen } from './BoxScreen.js';
@@ -21,6 +21,7 @@ import { VoiceControl } from './VoiceControl.js';
 import { BoxPanel, type BoxLike } from './BoxPanel.js';
 import { useBox } from './useBox.js';
 import { BoxConnection } from '../device/box.js';
+import { VirtualBox } from '../device/virtualBox.js';
 import type { VoicePlatform, VoiceReview } from '../voice/types.js';
 
 export interface AppProps {
@@ -33,15 +34,19 @@ export interface AppProps {
   readonly voicePlatform?: VoicePlatform;
   /** Optional USB box; defaults to a real Web Serial connection (unsupported outside desktop Chrome). */
   readonly box?: BoxLike;
+  /** Test seam for the on-screen virtual box (defaults to one that records from the browser microphone). */
+  readonly makeVirtualBox?: () => VirtualBox;
 }
 
 
 type Pending = { readonly type: 'reverse'; readonly target: Movement } | { readonly type: 'reset' } | null;
 
-export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp }: AppProps) {
+export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp, makeVirtualBox = () => new VirtualBox() }: AppProps) {
   const [realBox] = useState<BoxLike>(() => boxProp ?? new BoxConnection());
+  const [virtualBox, setVirtualBox] = useState<VirtualBox | null>(null);
+  const activeBox: BoxLike = virtualBox ?? realBox;
   // Everything talks to the mirrored box, so the web can draw exactly what the device shows.
-  const mirror = useMemo(() => mirrorBox(realBox), [realBox]);
+  const mirror = useMemo(() => mirrorBox(activeBox), [activeBox]);
   const box = mirror.box;
   const [boxCard, setBoxCard] = useState<BoxCard | null>(mirror.current());
   useEffect(() => { setBoxCard(mirror.current()); return mirror.subscribe(setBoxCard); }, [mirror]);
@@ -68,7 +73,14 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const receiveVoiceReview = useCallback((next: VoiceReview | null) => { voiceReview.current = next; queueMicrotask(() => setReviewSig(voiceReview.current?.fingerprint ?? null)); }, []);
   const t = makeT(lang);
 
-  useEffect(() => box.on('status', setBoxStatus), [box]);
+  useEffect(() => { setBoxStatus(box.status); return box.on('status', setBoxStatus); }, [box]);
+  const toggleVirtual = () => {
+    moreRef.current?.removeAttribute('open');
+    if (virtualBox) { void virtualBox.close(); setVirtualBox(null); return; }
+    const next = makeVirtualBox();
+    void next.connect();
+    setVirtualBox(next);
+  };
 
   useEffect(() => {
     setSlow(false);
@@ -294,7 +306,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   return (
     <div class="app">
       <header class="top">
-        <p class="brand"><Hummingbird class="brand-bird" />lend4iu<span aria-hidden="true">.</span></p>
+        <p class="brand"><img class="brand-bird" src="/brand-bird.png" alt="" width="32" height="31" />lend4iu<span aria-hidden="true">.</span></p>
         <div class="controls">
           <div class="books" role="group" aria-label={t('bookLabel')}>
             <button
@@ -316,7 +328,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
               {t('bookPrivate')}
             </button>
           </div>
-          <BoxPanel box={box} t={t} />
+          <BoxPanel box={box} t={t} virtual={{ on: virtualBox !== null, toggle: toggleVirtual }} />
           <button type="button" class="secondary language" data-testid="lang-toggle" aria-label={t('langToggleLabel')} onClick={toggleLang}>
             {t('langToggleText')}
           </button>
@@ -328,6 +340,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
                 moreRef.current?.removeAttribute('open');
                 downloadCsv(ledger, lang, `lend4iu-${store.book}-${new Date().toISOString().slice(0, 10)}.csv`);
               }}>{t('notebookExport')}</button>
+              <button type="button" class="more-vbox" data-testid="vbox-toggle-more" onClick={toggleVirtual}>{virtualBox ? t('vboxOff') : t('vboxActivate')}</button>
               {isDemo && (
                 <button type="button" data-testid="reset-demo" onClick={() => { moreRef.current?.removeAttribute('open'); setPending({ type: 'reset' }); }}>
                   {t('resetDemo')}
@@ -345,7 +358,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       <main>
         <h1 class="sr-only">{t('appTitle')}</h1>
         <ErrorBoundary message={t('renderError')}>
-          <NotebookView beside={boxStatus === 'connected' ? <BoxScreen card={boxCard ?? { state: 'idle', title: t('box.idle'), body: t('box.idleHint') }} /> : null} ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
+          <NotebookView beside={boxStatus === 'connected' ? <BoxScreen card={boxCard ?? { state: 'idle', title: t('box.idle'), body: t('box.idleHint') }} {...(virtualBox ? { virtual: { caption: t('vboxCaption'), buttonLabel: t('vboxButton'), cancelLabel: t('vboxCancel'), onPress: () => virtualBox.press('short'), onCancel: () => virtualBox.press('long') } } : {})} /> : null} ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
             onNew={manualClick}
           dock={<>
               <VoiceControl variant="dock" extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
@@ -385,7 +398,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
 
 
       </main>
-      <p class="app-footer">{t('appFooter')}</p>
+      <p class="app-footer"><img class="footer-bird" src="/brand-bird.png" alt="" width="28" height="27" />{t('appFooter')}</p>
 
       {showCover && (
         <PrivateCover labels={{ label: t('privateCoverLabel'), tag: t('privateCoverTag'), caption: t('privateCoverCaption') }} onDone={() => setShowCover(false)} />

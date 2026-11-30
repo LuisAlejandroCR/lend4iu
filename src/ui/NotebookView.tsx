@@ -54,18 +54,7 @@ const ORIGIN_KEY = {
 } as const;
 
 export function Hummingbird({ class: cls }: { class: string }) {
-  return (
-    <svg class={cls} viewBox="0 0 64 40" aria-hidden="true" focusable="false">
-      <path class="wing" d="M27 19c-3-7-1-13 6-17 0 5 1 9 3 13" />
-      <path class="wing" d="M31 18c1-6 5-11 12-12-2 5-5 9-8 12" />
-      <path d="M13 25c6-6 15-8 23-7 4 0 7 2 8 4" />
-      <path d="M38 18c1-3 5-4 7-2 1 1 2 3 1 5" />
-      <path d="M46 20l16-4" />
-      <path d="M13 25c8 3 16 3 24-1" />
-      <path d="M13 25 4 30M14 26l-7 7" />
-      <circle cx="42" cy="18.6" r=".9" />
-    </svg>
-  );
+  return <img class={cls} src="/brand-bird.png" alt="" aria-hidden="true" draggable={false} />;
 }
 
 export function NotebookView({ ledger, customerId, draft, t, lang, book, onSelect, onReverse, onNew, floating, dock, dockNotes, beside }: Props) {
