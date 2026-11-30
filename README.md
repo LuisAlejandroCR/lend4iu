@@ -161,6 +161,100 @@ photos (`public/notebook/`), which are illustrations. **Claude Code** was used f
 At runtime the app uses **Firebase AI Logic** (Gemini, on device and in the cloud) only to propose fields; the
 ledger code computes every balance. The team reviews each module and can explain and change it live.
 
+## Hardware: the optional USB box
+
+*Español: la cajita USB es opcional; la web funciona igual sin ella. Abajo, piezas, pines y cómo armarla.*
+
+A small desk box for the shop counter: an **ESP32-S3** with a **2.8" SPI TFT (TPM408-2.8, 240x320, held
+upright)**, one **push button** and an **I2S microphone (INMP441)**, plus a small speaker for beeps. It is
+**USB-only**: no Wi-Fi, no network code, no model on the device. The box only records when the web asks,
+draws state cards (the copper hummingbird) and reports the button; the web decides what everything means.
+Confirmation stays human: a short press confirms, a long press cancels.
+
+### Pinout (ESP32-S3 DevKitC N16R8)
+
+| Part | Signal | GPIO |
+|---|---|---|
+| TFT 2.8" SPI | CS / DC / RESET | 10 / 9 / 21 |
+| | MOSI (SDI) / SCK / MISO (SDO) | 11 / 12 / 13 |
+| | LED (backlight) | 3V3, fixed |
+| Touch XPT2046 (unused) | T_CS / T_IRQ | 41 / 42 |
+| Microphone INMP441 (I2S) | WS / SCK / SD | 6 / 5 / 4 (L/R to GND = left channel) |
+| Amplifier MAX98357A (I2S) | BCLK / LRC / DIN | 15 / 16 / 17 |
+| Button (to GND, internal pull-up) | - | 7 |
+| Indicator LED | - | 8 |
+
+Not used: GPIO 0, 3, 45, 46 (boot), 19, 20 (USB), 35-37 (PSRAM), 48 and 38 (RGB LED).
+
+The TPM408-2.8 is sold as ILI9341 but **behaves as ILI9342** (its controller sweeps 320 wide natively).
+Settings found on the real panel: `TFT_PANEL_ILI9342 = true`, `TFT_ROTATION = 1` (240x320 upright),
+`TFT_INVERT = true`, `TFT_RGB_ORDER = false`, SPI 20 MHz. With the wrong mode no rotation fills the glass
+(cut-off text, empty strip, tripled cards); without invert, colors come out negative.
+
+### Wiring and layout
+
+```text
+                 USB-C cable (data) to desktop Chrome
+                          |
+             +------------+-------------+
+             | ESP32-S3 DevKitC N16R8   |
+             +--+------+------+------+--+
+   SPI 10,9,21,11,12,13   I2S 6,5,4   I2S 15,16,17   GPIO 7   GPIO 8
+                |             |            |            |        |
+        TFT 2.8" (front)   INMP441     MAX98357A     button   LED
+        upright 240x320    (hole in    -> 4 ohm 5 W  (hole in  (330 ohm
+        window in lid      wall, glued   speaker      wall)     to GND)
+                           inside)
+```
+
+1. Solder the header pins on the INMP441 and MAX98357A (loose contact makes the mic noisy).
+2. Wire the parts to the pins above with dupont cables; the DevKitC is wide, so use male-female cables or
+   two breadboards. TFT backlight to 3V3, mic L/R to GND, amplifier VIN to 5V.
+3. Mount in a plastic enclosure (about 25 x 12 x 9 cm): window for the screen in the lid, a 3-5 mm hole
+   for the microphone (INMP441 glued inside, sound port facing the wall), a speaker grille of 3 mm holes,
+   a hole for the button, and the USB cable through a notch.
+4. The screen faces the customer upright; button, microphone and LED sit on the shopkeeper's side.
+
+### Build and flash
+
+Needs [arduino-cli](https://arduino.github.io/arduino-cli/) with core `esp32:esp32` 3.3.12, LovyanGFX 1.3.0
+and ArduinoJson 7.4.3. From the `firmware/` folder, with the sketch folder `lend4iu-box`:
+
+```sh
+arduino-cli compile -b esp32:esp32:esp32s3:CDCOnBoot=default,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB lend4iu-box
+arduino-cli upload -p COM3 -b esp32:esp32:esp32s3:CDCOnBoot=default,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB lend4iu-box
+```
+
+Replace `COM3` with your port (`arduino-cli board list`). The serial link runs at **921600 baud**
+(`BOX_BAUD`, which must match `src/device/box.ts`). If the port does not appear, hold BOOT, tap RESET,
+release BOOT. Close any serial monitor before flashing: only one program can open a port.
+
+**Connect it to the web:** open <https://lend4iu.pages.dev> in **desktop Chrome** (Web Serial), plug the box
+in and press **"Conectar caja"**. No box? Press **"Activar cajita virtual"** to try the same screen and
+button on screen, so you can judge the flow without hardware.
+
+### Bill of materials
+
+Prices are COP from the maker's earlier voice-box build (Bogotá, MercadoLibre listings of 2026-11-09).
+USD uses an assumed **4,200 COP/USD** (estimate).
+
+| Part | COP | Source |
+|---|---|---|
+| ESP32-S3 DevKitC N16R8 (pack of 2 was 80,000) | 40,000 | earlier build |
+| TFT 2.8" SPI 240x320 with XPT2046 touch (TPM408-2.8) | 67,000 | earlier build |
+| INMP441 I2S microphone | 48,195 | earlier build |
+| MAX98357A I2S amplifier | 29,990 | earlier build |
+| Push buttons 12x12, pack of 3 | 12,000 | earlier build |
+| Plastic enclosure 25 x 12 x 9 cm | 19,000 | earlier build |
+| Dupont cables, male-female x 40 | 11,000 | earlier build |
+| **Total, core parts** | **227,185 (about USD 54)** | |
+| Speaker 4 ohm 5 W, soldering, LED and resistor | about 15,000 (estimate, bought locally, price not recorded) | n/a |
+| Optional: 830-point breadboard kit | 28,800 | earlier build |
+
+Replicating costs
+about **USD 54** for the core parts and about **USD 58-65** with speaker, kit and shipping. All figures are
+approximate and vary by seller and country.
+
 ## References
 
 - [Firebase AI Logic: hybrid inference on the web](https://firebase.google.com/docs/ai-logic/hybrid/web/get-started)

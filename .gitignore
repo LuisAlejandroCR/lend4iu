@@ -17,3 +17,9 @@ playwright-report/
 *.mkv
 *.wav
 *.m4a
+
+# Internal notes kept local (content summarized in README)
+firmware/PINOUT.md
+firmware/BUILD_LOG.md
+firmware/README.md
+LEARNINGS.md
