@@ -722,3 +722,4 @@ body { overflow-x:clip; }
 /* Handwriting: Kalam (SIL OFL 1.1, public/fonts/Kalam-OFL.txt), self-hosted so it works offline and never calls Google. */
 @font-face { font-family:"Lend Hand"; src:url("/fonts/kalam-400-latin.woff2") format("woff2"); font-weight:400; font-style:normal; font-display:swap; }
 @font-face { font-family:"Lend Hand"; src:url("/fonts/kalam-700-latin.woff2") format("woff2"); font-weight:700; font-style:normal; font-display:swap; }
+.brand-bird { width:2rem; height:auto; }

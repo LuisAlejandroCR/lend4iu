@@ -12,7 +12,7 @@ import { formatCop, randomId } from './format.js';
 import { MAX_PHRASE_LENGTH } from '../ai/prompt.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { ReviewForm, parseAmountText, type DraftInit, type StatusTone } from './ReviewForm.js';
-import { Hummingbird, NotebookView } from './NotebookView.js';
+import { NotebookView } from './NotebookView.js';
 import { downloadCsv } from './csv.js';
 import { mirrorBox, type BoxCard } from './boxMirror.js';
 import { BoxScreen } from './BoxScreen.js';
@@ -294,7 +294,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   return (
     <div class="app">
       <header class="top">
-        <p class="brand"><Hummingbird class="brand-bird" />lend4iu<span aria-hidden="true">.</span></p>
+        <p class="brand"><img class="brand-bird" src="/brand-bird.png" alt="" width="32" height="31" />lend4iu<span aria-hidden="true">.</span></p>
         <div class="controls">
           <div class="books" role="group" aria-label={t('bookLabel')}>
             <button

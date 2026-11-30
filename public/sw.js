@@ -1,10 +1,10 @@
 // sw.js: offline backup service worker — caches the app shell and same-origin static assets.
 // It only handles same-origin GET requests; Firebase, Google and every other origin are left to the browser.
 
-const CACHE = 'lend4iu-v4';
+const CACHE = 'lend4iu-v5';
 const SHELL = ['/', '/index.html'];
 const PLATES = [1, 2, 3, 4].map((n) => `/notebook/plate-${n}.webp`);
-const FONTS = ['/fonts/kalam-400-latin.woff2', '/fonts/kalam-700-latin.woff2'];
+const FONTS = ['/fonts/kalam-400-latin.woff2', '/fonts/kalam-700-latin.woff2', '/brand-bird.png', '/favicon.png'];
 
 const ASSET_REF = /(?:^|["'(=\s])\/?(assets\/[\w.\-]+\.(?:js|css))/g;
 const RELATIVE_REF = /["']\.\/([\w.\-]+\.js)["']/g;
@@ -84,7 +84,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(networkFirstNavigation(request));
     return;
   }
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/notebook/') || url.pathname.startsWith('/fonts/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/favicon.svg') {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/notebook/') || url.pathname.startsWith('/fonts/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/favicon.png' || url.pathname === '/brand-bird.png') {
     event.respondWith(cacheFirst(request));
   }
 });
