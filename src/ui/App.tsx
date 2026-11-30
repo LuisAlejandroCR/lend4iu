@@ -8,11 +8,11 @@ import type { BookId, LedgerStore } from '../storage/types.js';
 import type { DeviceModelStatus, PhraseExtractor } from '../ai/types.js';
 import { makeT, saveLang, type Lang, type MessageKey, type Params } from '../i18n/index.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
-import { CustomerDetail, CustomerList } from './CustomerViews.js';
 import { formatCop, randomId } from './format.js';
 import { MAX_PHRASE_LENGTH } from '../ai/prompt.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
-import { ReviewForm, type DraftInit, type StatusTone } from './ReviewForm.js';
+import { ReviewForm, parseAmountText, type DraftInit, type StatusTone } from './ReviewForm.js';
+import { NotebookView } from './NotebookView.js';
 import { VoiceControl } from './VoiceControl.js';
 import { BoxPanel, type BoxLike } from './BoxPanel.js';
 import { useBox } from './useBox.js';
@@ -47,7 +47,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const [text, setText] = useState('');
   const [proposing, setProposing] = useState(false);
   const [slow, setSlow] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [pageId, setPageId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [device, setDevice] = useState<DeviceModelStatus | null>(null);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -211,7 +211,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       const next = await openStore(book);
       setStore(next);
       setDraft(null);
-      setOpenId(null);
+      setPageId(null);
       setStatus({ key: null, params: {}, tone: 'info' });
     } catch {
       say('loadError', 'error');
@@ -225,7 +225,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     try {
       if (action.type === 'reset') {
         setLedger(await store.reset());
-        setOpenId(null);
+        setPageId(null);
         setDraft(null);
         say('resetDone', 'ok');
         return;
@@ -289,6 +289,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
               {t('bookPrivate')}
             </button>
           </div>
+          <BoxPanel box={box} t={t} />
           <button type="button" class="secondary language" data-testid="lang-toggle" aria-label={t('langToggleLabel')} onClick={toggleLang}>
             {t('langToggleText')}
           </button>
@@ -300,7 +301,13 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       </div>
 
       <main>
-        {!draft && <div class="intro"><h1>{t('appTitle')}</h1><p>{t('appSubtitle')}</p></div>}
+        <h1 class="sr-only">{t('appTitle')}</h1>
+        <ErrorBoundary message={t('renderError')}>
+          <NotebookView ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
+            onNew={() => { manualClick(); requestAnimationFrame(() => document.querySelector('[data-testid="draft-kind-charge"]')?.scrollIntoView({ block: 'center' })); }}
+            draft={draft ? { customerId: draft.customerId, kind: draft.kind, origin: draft.origin,
+              amountCop: ((p) => (p.status === 'ok' ? p.value : null))(parseAmountText(draft.amountText)) } : null} />
+        </ErrorBoundary>
         <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status">{statusText}</div>
 
         <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
@@ -312,8 +319,8 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />}
         </ErrorBoundary>
 
-        <details class="capture-shell" data-testid="capture-shell" open={!draft && !openId}>
-        <summary hidden={!draft && !openId}>{t('captureAlternative')}</summary>
+        <details class="capture-shell" data-testid="capture-shell" open={!draft}>
+        <summary hidden={!draft}>{t('captureAlternative')}</summary>
         <section class="card capture" aria-labelledby="capture-title">
           <h2 id="capture-title">{t('captureTitle')}</h2>
           <form onSubmit={(event) => { event.preventDefault(); void propose(); }}>
@@ -353,22 +360,6 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           )}
         </div>
 
-        <BoxPanel box={box} t={t} />
-
-        <ErrorBoundary message={t('renderError')}>
-        {openId ? (
-          <CustomerDetail
-            ledger={ledger}
-            customerId={openId}
-            t={t}
-            lang={lang}
-            onBack={() => setOpenId(null)}
-            onReverse={(target) => setPending({ type: 'reverse', target })}
-          />
-        ) : (
-          <CustomerList ledger={ledger} t={t} onOpen={setOpenId} />
-        )}
-        </ErrorBoundary>
 
         {isDemo && (
           <button type="button" class="secondary reset" data-testid="reset-demo" onClick={() => setPending({ type: 'reset' })}>

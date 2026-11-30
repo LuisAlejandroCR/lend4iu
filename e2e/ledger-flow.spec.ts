@@ -52,7 +52,6 @@ test('A4 double click on save creates exactly one movement', async ({ page }) =>
   await expect(balance(page)).toHaveText(/\$\s1\.000/);
   await page.getByTestId(`customer-row-${ROSA}`).click();
   await expect(page.getByTestId('history-item')).toHaveCount(1);
-  await page.getByTestId('back-btn').click();
 
   await propose(page, 'Fíele mil a Rosa');
   await page.evaluate(() => {

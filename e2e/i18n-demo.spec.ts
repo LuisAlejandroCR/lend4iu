@@ -70,7 +70,7 @@ test('A11b private book data stays out of the demo', async ({ page }) => {
   await page.getByTestId('new-customer-btn').click();
   await expect(page.getByTestId('draft-customer').locator('option:checked')).toHaveText('Lucía Prueba');
   await page.getByTestId('cancel-btn').click();
-  await expect(page.locator('ul.list').getByText('Lucía Prueba')).toBeVisible();
+  await expect(page.getByTestId('notebook').getByRole('button', { name: /Lucía Prueba/ })).toBeVisible();
   await page.getByTestId('book-demo').click();
   await expect(page.getByText('Lucía Prueba')).toHaveCount(0);
 });

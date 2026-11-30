@@ -1,0 +1,194 @@
+// NotebookView.tsx: "the living notebook" — the shop's credit notebook in CSS 3D perspective, one page per customer.
+// Saved lines are ink; an open draft is pencil and never moves the framed balance (balanceOf computes it).
+// Visual convention only: handwriting, tilt and the hummingbird are style; amounts, order and reversals are data.
+
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { balanceOf, lastReversibleMovement, type LedgerState, type Movement, type MovementKind } from '../ledger/ledger.js';
+import type { T } from '../i18n/index.js';
+import type { DraftOrigin } from './ReviewForm.js';
+import { formatCop } from './format.js';
+import { downloadCsv } from './csv.js';
+
+export interface NotebookDraft {
+  readonly customerId: string;
+  readonly kind: MovementKind | '';
+  readonly amountCop: number | null;
+  readonly origin: DraftOrigin;
+}
+
+interface Props {
+  readonly ledger: LedgerState;
+  readonly customerId: string | null;
+  readonly draft: NotebookDraft | null;
+  readonly t: T;
+  readonly lang: string;
+  readonly onSelect: (id: string) => void;
+  readonly onReverse: (target: Movement) => void;
+  readonly onNew: () => void;
+}
+
+/** Blurred shop photos in public/notebook; one per customer page, cross-faded. */
+const PLATE_COUNT = 4;
+/** Lines written on the page; the full history lives in the CSV export. */
+export const PAGE_LINES = 5;
+
+export type LineFilter = 'all' | 'charge' | 'payment' | 'reversal';
+const FILTERS: readonly LineFilter[] = ['all', 'charge', 'payment', 'reversal'];
+const FILTER_KEY = { all: 'filterAll', charge: 'filterCharge', payment: 'filterPayment', reversal: 'filterReversal' } as const;
+
+const ORIGIN_KEY = {
+  on_device: 'originOn_device',
+  in_cloud: 'originIn_cloud',
+  unverified: 'originUnverified',
+  manual: 'originManual',
+} as const;
+
+function Hummingbird({ class: cls }: { class: string }) {
+  return (
+    <svg class={cls} viewBox="0 0 72 44" aria-hidden="true" focusable="false">
+      <path class="wing" d="M31 21c-3-9 1-17 12-20-1 4-2 7-4 10 3-2 6-3 9-3-3 5-8 10-14 13" />
+      <path d="M50 14 71 10" />
+      <path d="M43 11c3-3 8-2 8 2 0 4-4 6-7 6" />
+      <path d="M44 19c-6 5-14 8-23 9-6 1-11 3-15 6 4-1 8-1 11 0" />
+      <path d="M7 34 2 42M11 33l-2 9" />
+      <circle cx="46.5" cy="12.5" r="1.1" />
+    </svg>
+  );
+}
+
+export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onReverse, onNew }: Props) {
+  const [filter, setFilter] = useState<LineFilter>('all');
+  const seen = useRef<Set<string> | null>(null);
+  const fresh = new Set<string>();
+  if (seen.current) for (const m of ledger.movements) if (!seen.current.has(m.id)) fresh.add(m.id);
+  useEffect(() => {
+    seen.current = new Set(ledger.movements.map((m) => m.id));
+  }, [ledger]);
+
+  const dayFmt = new Intl.DateTimeFormat(lang === 'en' ? 'en-CO' : 'es-CO', { day: 'numeric', month: 'short' });
+  const day = (iso: string) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '—' : dayFmt.format(d).replace(' de ', ' ').replace('.', '');
+  };
+
+  const customer = ledger.customers.find((c) => c.id === customerId) ?? ledger.customers[0];
+  const own: readonly Movement[] = customer ? ledger.movements.filter((m) => m.customerId === customer.id) : [];
+  const reversed = new Set(own.map((m) => m.reversesId).filter((id): id is string => id !== undefined));
+  const pencil = draft && customer && draft.customerId === customer.id ? draft : null;
+  const matches = (m: Movement) =>
+    filter === 'all' ? true
+      : filter === 'reversal' ? m.reversesId !== undefined || reversed.has(m.id)
+      : m.reversesId === undefined && !reversed.has(m.id) && m.kind === filter;
+  const filtered = own.filter(matches);
+  const shown = filtered.slice(-PAGE_LINES);
+  const earlier = filtered.length - shown.length;
+  const lastInked = shown.length ? shown[shown.length - 1]!.id : null;
+  const reversible = customer ? lastReversibleMovement(ledger, customer.id) : undefined;
+
+  const plate = Math.max(0, ledger.customers.findIndex((c) => c.id === customer?.id)) % PLATE_COUNT;
+  const kindWord = (k: MovementKind | '') => (k === 'charge' ? t('kindCharge') : k === 'payment' ? t('kindPayment') : '¿?');
+
+  return (
+    <section class="notebook" data-testid="notebook" aria-labelledby="nb-title">
+      <h2 id="nb-title" class="sr-only">{t('notebookTitle')}</h2>
+      <div class="nb-plates" aria-hidden="true" data-plate={plate}>
+        {Array.from({ length: PLATE_COUNT }, (_, i) => (
+          <div key={i} class={i === plate ? 'nb-plate on' : 'nb-plate'} style={{ backgroundImage: `url(/notebook/plate-${i + 1}.webp)` }} />
+        ))}
+      </div>
+      {!customer ? (
+        <p class="hint">{t('noCustomers')}</p>
+      ) : (
+        <div class="nb-scene">
+          <div class="nb-cover">
+          <div class="nb-book">
+            <div class="nb-page nb-left">
+              <p class="nb-name">{customer.alias}</p>
+              {earlier > 0 && <p class="nb-earlier" data-testid="nb-earlier">{t('notebookEarlier', { count: earlier })}</p>}
+              <ol class="nb-lines history">
+                {shown.map((m) => {
+                  const isReversal = m.reversesId !== undefined;
+                  const cls = [
+                    'nb-line',
+                    isReversal ? 'ink-reversal' : m.kind === 'charge' ? 'ink-charge' : 'ink-payment',
+                    reversed.has(m.id) ? 'struck' : '',
+                    fresh.has(m.id) ? 'inking' : '',
+                  ].filter(Boolean).join(' ');
+                  return (
+                    <li key={m.id} class={cls} data-testid="history-item" data-id={m.id}>
+                      {reversed.has(m.id) ? (
+                        <s class="nb-text">{day(m.createdAt)} · {kindWord(m.kind)} · {formatCop(m.amountCop)}</s>
+                      ) : (
+                        <span class="nb-text">
+                          {day(m.createdAt)} · {isReversal ? t('notebookReversal') : kindWord(m.kind)} · {formatCop(m.amountCop)}
+                          {!isReversal && m.kind === 'payment' && <span class="nb-check" aria-hidden="true"> ✓</span>}
+                        </span>
+                      )}
+                      {m.id === lastInked && !pencil && <Hummingbird class={fresh.has(m.id) ? 'nb-bird flying' : 'nb-bird'} />}
+                    </li>
+                  );
+                })}
+                {pencil && (
+                  <li class="nb-line pencil" data-testid="nb-draft">
+                    <span class="nb-stamp" data-testid="nb-stamp">{t(ORIGIN_KEY[pencil.origin])}</span>
+                    <span class="nb-text">
+                      {kindWord(pencil.kind)} · {pencil.amountCop === null ? t('notebookMissingAmount') : formatCop(pencil.amountCop)}
+                      <span class="nb-q"> ?</span>
+                    </span>
+                    <Hummingbird class="nb-bird hover" />
+                  </li>
+                )}
+              </ol>
+            </div>
+            <div class="nb-page nb-right">
+              <p class="nb-balance" data-testid="nb-balance">
+                <span>{t('notebookBalance')}</span>
+                <strong data-testid={`detail-balance-${customer.id}`}>{formatCop(balanceOf(ledger, customer.id))}</strong>
+              </p>
+              <p class="nb-convention">{t('notebookConvention')}</p>
+            </div>
+          </div>
+          </div>
+          <nav class="nb-tabs" aria-label={t('notebookPages')}>
+            {ledger.customers.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                class="nb-tab"
+                data-testid={`customer-row-${c.id}`}
+                aria-current={c.id === customer.id ? 'page' : undefined}
+                onClick={() => onSelect(c.id)}
+              >
+                <span>{c.alias}</span>
+                <small data-testid={`balance-${c.id}`}>{formatCop(balanceOf(ledger, c.id))}</small>
+              </button>
+            ))}
+            <button type="button" class="nb-tab nb-new" data-testid="nb-new" onClick={onNew}>
+              <span>{t('notebookNew')}</span>
+            </button>
+          </nav>
+        </div>
+      )}
+      {customer && (
+        <div class="nb-toolbar">
+          <div class="nb-filters" role="group" aria-label={t('filterLabel')}>
+            {FILTERS.map((f) => (
+              <button key={f} type="button" data-testid={`nb-filter-${f}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {t(FILTER_KEY[f])}
+              </button>
+            ))}
+          </div>
+          {reversible && (
+            <button type="button" class="nb-pill" data-testid="reverse-btn" onClick={() => onReverse(reversible)}>
+              {t('reverseBtn')}
+            </button>
+          )}
+          <button type="button" class="nb-pill" data-testid="export-csv"
+            onClick={() => downloadCsv(ledger, lang === 'en' ? 'en' : 'es', `lend4iu-${new Date().toISOString().slice(0, 10)}.csv`)}>
+            {t('notebookExport')}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
