@@ -54,6 +54,7 @@ export function useBox(args: Args): void {
   latest.current = args;
   const skipContext = useRef(false);
   const abort = useRef<AbortController | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function context(): BoxContext {
     const a = latest.current;
@@ -101,6 +102,15 @@ export function useBox(args: Args): void {
           abort.current?.abort();
           a.closeDraft();
           break;
+        case 'settle': {
+          if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+          const token = effect.token;
+          settleTimer.current = setTimeout(() => {
+            settleTimer.current = null;
+            dispatch({ t: 'settle', token });
+          }, effect.ms);
+          break;
+        }
       }
     }
   }
@@ -163,6 +173,7 @@ export function useBox(args: Args): void {
     return () => {
       for (const off of offs) off();
       abort.current?.abort();
+      if (settleTimer.current !== null) clearTimeout(settleTimer.current);
     };
   }, [args.box]);
 
