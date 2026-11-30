@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // box.spec.tsx: USB box wiring with a fake BoxConnection — one confirm per draft id, no audio from the private book,
-// and the web keeps working after the box disconnects.
+// the web keeps working after the box disconnects, and ending cards return to the start screen on a timer.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
@@ -9,6 +9,7 @@ import type { BoxLike } from '../../src/ui/BoxPanel.js';
 import { createMemoryStore } from '../../src/ui/testing/memoryStore.js';
 import type { BoxEvents, BoxStatus, ShowArgs } from '../../src/device/box.js';
 import type { PhraseExtractor, TranscribeRequest } from '../../src/ai/types.js';
+import { SETTLE_MS } from '../../src/device/controller.js';
 
 afterEach(() => cleanup());
 
@@ -155,6 +156,31 @@ describe('USB box', () => {
     await waitFor(() => expect(box.last?.state).toBe('error'));
     expect(box.last?.title).toBe('No te entendí');
     expect(screen.queryByTestId('draft-amount')).toBeNull();
+  });
+
+  it('after not-understood the box returns to the start screen on its own', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const store = createMemoryStore({ customers: [rosa] });
+      const box = new FakeBox();
+      render(<App store={store} extractor={extractor({ transcribe: async () => ({ ok: true as const, text: '  ' }) })} box={box} lang="es" />);
+      await screen.findByTestId('customer-row-rosa');
+      await act(async () => box.emit('button', { press: 'short' }));
+      await act(async () => box.emit('audio', clip));
+      await waitFor(() => expect(box.last?.state).toBe('error'));
+      await act(async () => {
+        vi.advanceTimersByTime(SETTLE_MS - 100);
+      });
+      expect(box.last?.state).toBe('error');
+      await act(async () => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(box.last?.state).toBe('idle');
+      expect(box.last?.title).toBe('Lista');
+      expect(box.commands).toEqual(['listen']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('private book: audio never reaches transcribe', async () => {
