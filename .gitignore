@@ -9,3 +9,11 @@ docs/internal/
 test-results/
 playwright-report/
 .claude/
+
+# Media: raw footage, audio and photos never go to Git (people may appear in them)
+media/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.m4a
