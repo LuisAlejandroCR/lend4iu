@@ -13,6 +13,7 @@ import { MAX_PHRASE_LENGTH } from '../ai/prompt.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { ReviewForm, parseAmountText, type DraftInit, type StatusTone } from './ReviewForm.js';
 import { NotebookView } from './NotebookView.js';
+import { downloadCsv } from './csv.js';
 import { VoiceControl } from './VoiceControl.js';
 import { BoxPanel, type BoxLike } from './BoxPanel.js';
 import { useBox } from './useBox.js';
@@ -48,6 +49,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
   const [proposing, setProposing] = useState(false);
   const [slow, setSlow] = useState(false);
   const [pageId, setPageId] = useState<string | null>(null);
+  const moreRef = useRef<HTMLDetailsElement>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [device, setDevice] = useState<DeviceModelStatus | null>(null);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -293,6 +295,20 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
           <button type="button" class="secondary language" data-testid="lang-toggle" aria-label={t('langToggleLabel')} onClick={toggleLang}>
             {t('langToggleText')}
           </button>
+          <details class="more" ref={moreRef}>
+            <summary data-testid="more-btn" aria-label={t('moreLabel')}>⋯</summary>
+            <div class="more-pop">
+              <button type="button" data-testid="export-csv" onClick={() => {
+                moreRef.current?.removeAttribute('open');
+                downloadCsv(ledger, lang, `lend4iu-${store.book}-${new Date().toISOString().slice(0, 10)}.csv`);
+              }}>{t('notebookExport')}</button>
+              {isDemo && (
+                <button type="button" data-testid="reset-demo" onClick={() => { moreRef.current?.removeAttribute('open'); setPending({ type: 'reset' }); }}>
+                  {t('resetDemo')}
+                </button>
+              )}
+            </div>
+          </details>
         </div>
       </header>
       <p class="offline" data-testid="offline-notice" role="status" hidden={online}>{online ? '' : t('offlineNotice')}</p>
@@ -304,20 +320,22 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         <h1 class="sr-only">{t('appTitle')}</h1>
         <ErrorBoundary message={t('renderError')}>
           <NotebookView ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
-            onNew={() => { manualClick(); requestAnimationFrame(() => document.querySelector('[data-testid="draft-kind-charge"]')?.scrollIntoView({ block: 'center' })); }}
+            onNew={manualClick}
+            floating={draft ? (
+              <ErrorBoundary message={t('renderError')}>
+                <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
+                  onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />
+              </ErrorBoundary>
+            ) : null}
             draft={draft ? { customerId: draft.customerId, kind: draft.kind, origin: draft.origin,
               amountCop: ((p) => (p.status === 'ok' ? p.value : null))(parseAmountText(draft.amountText)) } : null} />
         </ErrorBoundary>
-        <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status">{statusText}</div>
+        <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status"><span key={statusText}>{statusText}</span></div>
 
         <VoiceControl extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
           {...(voicePlatform ? { platform: voicePlatform } : {})}
           getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
 
-        <ErrorBoundary message={t('renderError')}>
-        {draft && <ReviewForm key={draft.draftId} init={draft} ledger={ledger} store={store} t={t} newId={newId}
-          onLedger={setLedger} onStatus={say} onDone={() => setDraft(null)} onCancel={() => setDraft(null)} onVoiceReview={receiveVoiceReview} />}
-        </ErrorBoundary>
 
         <details class="capture-shell" data-testid="capture-shell" open={!draft}>
         <summary hidden={!draft}>{t('captureAlternative')}</summary>
@@ -361,11 +379,6 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         </div>
 
 
-        {isDemo && (
-          <button type="button" class="secondary reset" data-testid="reset-demo" onClick={() => setPending({ type: 'reset' })}>
-            {t('resetDemo')}
-          </button>
-        )}
       </main>
       <p class="app-footer">{t('appFooter')}</p>
 

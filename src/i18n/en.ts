@@ -176,5 +176,6 @@ export const en: Record<MessageKey, string> = {
   filterPayment: 'Payments',
   filterReversal: 'Reversals',
   notebookEarlier: '… and {count} earlier in the CSV',
+  moreLabel: 'More options',
   loadError: 'Could not open the notebook on this device.',
 };

@@ -52,10 +52,12 @@ test('A11 demo banner, private book separation and reset', async ({ page }) => {
   await page.getByTestId('book-demo').click();
   await expect(balance(page)).toHaveText(/\$\s12\.000/);
 
+  await page.getByTestId('more-btn').click();
   await page.getByTestId('reset-demo').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByTestId('confirm-cancel').click();
   await expect(balance(page)).toHaveText(/\$\s12\.000/);
+  await page.getByTestId('more-btn').click();
   await page.getByTestId('reset-demo').click();
   await page.getByTestId('confirm-ok').click();
   await expect(balance(page)).toHaveText(/\$\s0/);

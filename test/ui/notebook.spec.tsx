@@ -90,13 +90,13 @@ describe('NotebookView', () => {
   it('filters lines by charge, payment and reversal', () => {
     render(<NotebookView ledger={ledger} customerId="rosa" draft={null} t={t} lang="es" onSelect={() => {}} onReverse={() => {}} onNew={() => {}} />);
     const ids = () => screen.getAllByTestId('history-item').map((l) => l.dataset.id);
-    fireEvent.click(screen.getByTestId('nb-filter-charge'));
+    fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'charge' } });
     expect(ids()).toEqual(['m1']);
-    fireEvent.click(screen.getByTestId('nb-filter-payment'));
+    fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'payment' } });
     expect(ids()).toEqual(['m2']);
-    fireEvent.click(screen.getByTestId('nb-filter-reversal'));
+    fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'reversal' } });
     expect(ids()).toEqual(['m3', 'm4']);
-    fireEvent.click(screen.getByTestId('nb-filter-all'));
+    fireEvent.change(screen.getByTestId('nb-filter'), { target: { value: 'all' } });
     expect(ids()).toEqual(['m1', 'm2', 'm3', 'm4']);
     expect(norm(screen.getByTestId('nb-balance').textContent)).toContain('$ 7.000');
   });
@@ -141,5 +141,17 @@ describe('App with the notebook', () => {
     fireEvent.click(screen.getByTestId('save-btn'));
     await waitFor(() => expect(norm(screen.getByTestId('nb-balance').textContent)).toContain('$ 12.000'));
     expect(screen.getAllByTestId('history-item')).toHaveLength(1);
+  });
+});
+
+describe('NotebookView floating slot', () => {
+  it('keeps the floating card mounted when the first customer appears', () => {
+    const empty: LedgerState = { customers: [], movements: [] };
+    const card = <input data-testid="probe" />;
+    const props = { draft: null, t, lang: 'es', onSelect: () => {}, onReverse: () => {}, onNew: () => {}, floating: card, customerId: null };
+    const { rerender } = render(<NotebookView ledger={empty} {...props} />);
+    const before = screen.getByTestId('probe');
+    rerender(<NotebookView ledger={{ customers: [{ id: 'l', alias: 'Lucía' }], movements: [] }} {...props} />);
+    expect(screen.getByTestId('probe')).toBe(before);
   });
 });

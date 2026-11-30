@@ -2,12 +2,12 @@
 // Saved lines are ink; an open draft is pencil and never moves the framed balance (balanceOf computes it).
 // Visual convention only: handwriting, tilt and the hummingbird are style; amounts, order and reversals are data.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { balanceOf, lastReversibleMovement, type LedgerState, type Movement, type MovementKind } from '../ledger/ledger.js';
 import type { T } from '../i18n/index.js';
 import type { DraftOrigin } from './ReviewForm.js';
 import { formatCop } from './format.js';
-import { downloadCsv } from './csv.js';
 
 export interface NotebookDraft {
   readonly customerId: string;
@@ -25,6 +25,8 @@ interface Props {
   readonly onSelect: (id: string) => void;
   readonly onReverse: (target: Movement) => void;
   readonly onNew: () => void;
+  /** Floating card over the right page (the review form while a draft is open). */
+  readonly floating?: ComponentChildren;
 }
 
 /** Blurred shop photos in public/notebook; one per customer page, cross-faded. */
@@ -56,7 +58,7 @@ function Hummingbird({ class: cls }: { class: string }) {
   );
 }
 
-export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onReverse, onNew }: Props) {
+export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onReverse, onNew, floating }: Props) {
   const [filter, setFilter] = useState<LineFilter>('all');
   const seen = useRef<Set<string> | null>(null);
   const fresh = new Set<string>();
@@ -97,13 +99,39 @@ export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onR
         ))}
       </div>
       {!customer ? (
-        <p class="hint">{t('noCustomers')}</p>
+        <p key="empty" class="hint">{t('noCustomers')}</p>
       ) : (
-        <div class="nb-scene">
+        <div key="scene" class="nb-scene">
           <div class="nb-cover">
+            <nav class="nb-tabs" aria-label={t('notebookPages')}>
+              {ledger.customers.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  class="nb-tab"
+                  data-testid={`customer-row-${c.id}`}
+                  aria-current={c.id === customer.id ? 'page' : undefined}
+                  onClick={() => onSelect(c.id)}
+                >
+                  <span>{c.alias}</span>
+                  <small data-testid={`balance-${c.id}`}>{formatCop(balanceOf(ledger, c.id))}</small>
+                </button>
+              ))}
+              <button type="button" class="nb-tab nb-new" data-testid="nb-new" onClick={onNew}>
+                <span>{t('notebookNew')}</span>
+              </button>
+            </nav>
           <div class="nb-book">
             <div class="nb-page nb-left">
-              <p class="nb-name">{customer.alias}</p>
+              <div class="nb-head">
+                <p class="nb-name">{customer.alias}</p>
+                <label class="nb-filter">
+                  <span>{t('filterLabel')}</span>
+                  <select data-testid="nb-filter" value={filter} onChange={(e) => setFilter(e.currentTarget.value as LineFilter)}>
+                    {FILTERS.map((f) => <option key={f} value={f}>{t(FILTER_KEY[f])}</option>)}
+                  </select>
+                </label>
+              </div>
               {earlier > 0 && <p class="nb-earlier" data-testid="nb-earlier">{t('notebookEarlier', { count: earlier })}</p>}
               <ol class="nb-lines history">
                 {shown.map((m) => {
@@ -149,44 +177,17 @@ export function NotebookView({ ledger, customerId, draft, t, lang, onSelect, onR
             </div>
           </div>
           </div>
-          <nav class="nb-tabs" aria-label={t('notebookPages')}>
-            {ledger.customers.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                class="nb-tab"
-                data-testid={`customer-row-${c.id}`}
-                aria-current={c.id === customer.id ? 'page' : undefined}
-                onClick={() => onSelect(c.id)}
-              >
-                <span>{c.alias}</span>
-                <small data-testid={`balance-${c.id}`}>{formatCop(balanceOf(ledger, c.id))}</small>
-              </button>
-            ))}
-            <button type="button" class="nb-tab nb-new" data-testid="nb-new" onClick={onNew}>
-              <span>{t('notebookNew')}</span>
-            </button>
-          </nav>
         </div>
       )}
+      {/* Keyed and in the same tree position with or without customers, so the form keeps its state when the first one is added. */}
+      {floating && <div key="float" class={customer ? 'nb-float' : 'nb-float solo'}>{floating}</div>}
       {customer && (
-        <div class="nb-toolbar">
-          <div class="nb-filters" role="group" aria-label={t('filterLabel')}>
-            {FILTERS.map((f) => (
-              <button key={f} type="button" data-testid={`nb-filter-${f}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-                {t(FILTER_KEY[f])}
-              </button>
-            ))}
-          </div>
+        <div key="toolbar" class="nb-toolbar">
           {reversible && (
             <button type="button" class="nb-pill" data-testid="reverse-btn" onClick={() => onReverse(reversible)}>
               {t('reverseBtn')}
             </button>
           )}
-          <button type="button" class="nb-pill" data-testid="export-csv"
-            onClick={() => downloadCsv(ledger, lang === 'en' ? 'en' : 'es', `lend4iu-${new Date().toISOString().slice(0, 10)}.csv`)}>
-            {t('notebookExport')}
-          </button>
         </div>
       )}
     </section>

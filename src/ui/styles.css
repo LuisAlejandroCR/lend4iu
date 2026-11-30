@@ -227,7 +227,7 @@ body { overflow-x:clip; }
 .nb-tab:nth-child(4n+4) { --tab:#7fb3a0; }
 .nb-tab[aria-current='page'] { transform:translateX(.45rem); box-shadow:5px 6px 12px #00000073; }
 .nb-tab:focus-visible { outline:3px solid #fff3e8; outline-offset:2px; }
-.notebook .hint { color:#fbeee6; text-align:center; margin:0; padding:5rem 0; }
+.notebook > .hint { color:#fbeee6; text-align:center; margin:0; padding:5rem 0; }
 @keyframes nb-settle { from { transform:rotateX(34deg) rotateZ(-3deg) translateY(1.5rem); opacity:0; } }
 @keyframes nb-ink { to { clip-path:inset(-.4rem 0 -.4rem 0); } }
 @keyframes nb-fly { from { transform:translate(-16rem,-2rem) rotate(-10deg) scale(.8); opacity:0; } 55% { opacity:1; } }
@@ -375,3 +375,67 @@ body { overflow-x:clip; }
   .nb-filters { flex:none; }
   .nb-tab { min-width:auto; padding:.35rem .7rem; }
 }
+
+/* Pass 4: one flow on the notebook — tabs on the top edge, filter drop-down, review card floating on the right page,
+   status as a toast over the scene, rare actions (CSV, reset demo) in the header "⋯" menu. */
+.more { position:relative; }
+.more summary { list-style:none; display:grid; place-items:center; min-width:2.75rem; min-height:2.75rem; border-radius:999px; border:1px solid var(--border); background:var(--surface); cursor:pointer; font-weight:800; }
+.more summary::-webkit-details-marker { display:none; }
+.more-pop { position:absolute; right:0; top:calc(100% + .4rem); z-index:40; display:flex; flex-direction:column; min-width:12rem; padding:.35rem; border-radius:.9rem; background:#fffaf6; border:1px solid #4c302d26; box-shadow:0 12px 30px #00000040; }
+.more-pop button { min-height:2.75rem; padding:.5rem .8rem; border:0; border-radius:.6rem; background:transparent; color:#4c302d; text-align:left; font:600 .9rem/1.2 system-ui,sans-serif; }
+.more-pop button:hover, .more-pop button:focus-visible { background:#f3e3da; }
+.nb-head { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; }
+.nb-filter { display:inline-flex; align-items:center; gap:.35rem; margin-top:.6rem; font:600 .8rem/1 system-ui,sans-serif; color:#7a5f56; }
+.nb-filter select { min-height:2.4rem; padding:.2rem 1.8rem .2rem .7rem; border:1px solid #4c302d33; border-radius:999px; background:#fffaf6; color:#4c302d; font:600 .85rem/1 system-ui,sans-serif; }
+/* Tabs across the top edge of the book, every size. */
+.nb-cover { position:relative; }
+.nb-cover > .nb-tabs { position:absolute; bottom:100%; left:2.5rem; right:2.5rem; display:flex; flex-direction:row; gap:.3rem; margin:0; padding:0; transform:none; overflow-x:auto; overflow-y:visible; }
+.nb-cover > .nb-tabs .nb-tab { writing-mode:horizontal-tb; flex:none; min-height:3.2rem; min-width:7rem; padding:.4rem .9rem; border:1px solid #00000022; border-bottom:0; border-radius:.55rem .55rem 0 0; box-shadow:0 -3px 8px #00000040; align-items:flex-start; }
+.nb-cover > .nb-tabs .nb-tab[aria-current='page'] { transform:translateY(.3rem); }
+.nb-cover > .nb-tabs .nb-tab.nb-new { min-width:auto; align-items:center; }
+.nb-scene { padding-top:3.4rem; }
+/* Review card floating over the right page. */
+.nb-float { position:absolute; z-index:6; top:1.5rem; right:1.5rem; width:min(24rem,44%); max-height:calc(100% - 3rem); overflow:auto; border-radius:1rem; box-shadow:0 18px 40px #00000059; }
+.nb-float > .card { margin:0; background:#fffaf6; color:#4c302d; border-color:#4c302d26; }
+.nb-float.solo { position:relative; top:auto; right:auto; width:min(30rem,100%); margin:1rem auto 0; }
+/* Status as a toast over the scene; fades out after a few seconds but stays readable to assistive tech. */
+.status { position:fixed; z-index:45; left:50%; top:4.8rem; transform:translateX(-50%); width:max-content; max-width:min(36rem,92vw); margin:0; box-shadow:0 10px 26px #00000040; }
+.status.empty { box-shadow:none; }
+.status:not(.empty) span { display:block; animation:toast-out .6s ease 5s forwards; }
+.status:not(.empty) { animation:toast-in .35s ease both; }
+@keyframes toast-in { from { opacity:0; transform:translate(-50%,-.5rem); } }
+@keyframes toast-out { to { opacity:0; } }
+@media (max-width:44rem) {
+  .nb-float { position:fixed; top:auto; right:0; left:0; bottom:0; width:auto; max-height:78svh; border-radius:1.1rem 1.1rem 0 0; }
+  .nb-cover > .nb-tabs { left:.4rem; right:.4rem; }
+  .nb-scene { padding-top:3.2rem; }
+  .status { top:auto; bottom:1rem; }
+}
+@media (min-width:44.01rem) {
+  .notebook { padding-top:9.6rem; }
+  .nb-cover > .nb-tabs .nb-tab { font-size:1.15rem; }
+}
+@media (prefers-reduced-motion:reduce) { .status, .status span { animation:none !important; } }
+.status, .status.ok, .status.info, .status.error { padding:0; border:0; background:none; box-shadow:none; }
+.status span { padding:.8rem 1.1rem; border-radius:.9rem; box-shadow:0 10px 26px #00000040; }
+.status.ok span { color:#4c302d; background:linear-gradient(110deg,#e7b7a3,#ebd4cd); }
+.status.info span { color:#4c302d; background:#fffaf6; }
+.status.error span { color:#9c342c; background:#fffaf6; border:1px solid #9c342c; }
+@media (min-width:44.01rem) {
+  .notebook { position:relative; }
+  .nb-float:not(.solo) { top:12.5rem; right:calc(50% - min(40vw,36rem) + 2rem); }
+}
+.status { pointer-events:none; }
+@media (max-width:44rem) { .status { top:.6rem; bottom:auto; } }
+/* The floating card sits on paper, so it always uses the light palette. */
+.nb-float, .more-pop {
+  color-scheme: light;
+  --bg:#faf2ed; --surface:#fffaf6; --surface-end:#f7e9e2;
+  --text:#4c302d; --muted:#765953; --border:#ddc3b9; --control-border:#a87b6e;
+  --primary:#8b4d42; --on-primary:#fffaf6;
+  --clay:#d9a599; --copper:#e7b7a3; --rose:#ebd4cd; --glow:#eac5b8;
+  --warn:#874529; --error:#9c342c; --ok:#673e36; --focus:#8b4d42; --shadow:#8b4d420b;
+  color:var(--text);
+}
+.nb-float > .card { padding:1.1rem 1.2rem; background:linear-gradient(145deg,#fffaf6 25%,#f7e9e2); }
+@media (max-width:44rem) { .nb-float { max-height:64svh; } }

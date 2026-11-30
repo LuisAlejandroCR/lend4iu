@@ -174,6 +174,7 @@ export const es = {
   filterPayment: 'Abono',
   filterReversal: 'Reversiones',
   notebookEarlier: '… y {count} anteriores en el CSV',
+  moreLabel: 'Más opciones',
   loadError: 'No se pudo abrir la libreta en este dispositivo.',
 } as const;
 

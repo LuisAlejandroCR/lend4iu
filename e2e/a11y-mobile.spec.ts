@@ -59,6 +59,7 @@ test('confirm dialog closes on Escape', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('history-item')).toHaveCount(2);
+  await page.getByTestId('more-btn').click();
   await page.getByTestId('reset-demo').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
