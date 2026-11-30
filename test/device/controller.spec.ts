@@ -1,7 +1,8 @@
-// controller.spec.ts: box state machine — listening flow, privacy, offline, single confirm, stale drafts, cancel.
+// controller.spec.ts: box state machine — listening flow, privacy, offline, single confirm, stale drafts, cancel,
+// and the timed return to the start screen after an ending card.
 
 import { describe, expect, it } from 'vitest';
-import { createBoxController, type BoxContext, type Effect } from '../../src/device/controller.js';
+import { createBoxController, SETTLE_MS, type BoxContext, type Effect } from '../../src/device/controller.js';
 
 const clip = { mimeType: 'audio/wav', data: 'AAAA' } as const;
 const base: BoxContext = {
@@ -24,6 +25,13 @@ const short = { t: 'button', press: 'short' } as const;
 const long = { t: 'button', press: 'long' } as const;
 const kinds = (e: Effect[]) => e.map((x) => x.t);
 const titleKey = (e: Effect[]) => e.find((x) => x.t === 'show' && 'title' in x);
+const settle = expect.objectContaining({ t: 'settle', ms: SETTLE_MS });
+const idleCard = { t: 'show', state: 'idle', title: { key: 'box.idle' }, body: { key: 'box.idleHint' } };
+const tokenOf = (e: Effect[]) => {
+  const s = e.find((x) => x.t === 'settle');
+  if (!s || s.t !== 'settle') throw new Error('no settle effect');
+  return s.token;
+};
 
 describe('listening flow', () => {
   it('short press idle -> listen; again -> stop; audio -> transcribe', () => {
@@ -46,7 +54,7 @@ describe('listening flow', () => {
     c.handle(short, base);
     c.handle({ t: 'audio', clip }, base);
     const e = c.handle({ t: 'failed' }, base);
-    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' } }]);
+    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' } }, settle]);
     expect(c.phase).toBe('idle');
   });
 });
@@ -57,7 +65,7 @@ describe('unusable speech', () => {
     c.handle(short, base);
     c.handle({ t: 'audio', clip }, base);
     const e = c.handle({ t: 'failed' }, base);
-    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' } }]);
+    expect(e).toEqual([{ t: 'show', state: 'error', title: { key: 'box.notUnderstood' } }, settle]);
     expect(JSON.stringify(e)).not.toContain('box.blocked');
   });
 
@@ -73,7 +81,7 @@ describe('privacy and connectivity', () => {
     const c = createBoxController();
     const priv = { ...base, book: 'private' } as const;
     const press = c.handle(short, priv);
-    expect(kinds(press)).toEqual(['show']);
+    expect(kinds(press)).toEqual(['show', 'settle']);
     expect(press[0]).toMatchObject({ state: 'warn', title: { key: 'box.private' } });
     expect(c.phase).toBe('idle');
   });
@@ -82,7 +90,7 @@ describe('privacy and connectivity', () => {
     const c = createBoxController();
     c.handle(short, base);
     const e = c.handle({ t: 'audio', clip }, { ...base, book: 'private' });
-    expect(kinds(e)).toEqual(['show']);
+    expect(kinds(e)).toEqual(['show', 'settle']);
     expect(e).not.toContainEqual(expect.objectContaining({ t: 'transcribe' }));
     expect(c.phase).toBe('idle');
   });
@@ -90,10 +98,10 @@ describe('privacy and connectivity', () => {
   it('offline warns and does not listen; going offline before audio skips transcribe', () => {
     const c = createBoxController();
     const e = c.handle(short, { ...base, online: false });
-    expect(e).toEqual([{ t: 'show', state: 'warn', title: { key: 'box.offline' } }]);
+    expect(e).toEqual([{ t: 'show', state: 'warn', title: { key: 'box.offline' } }, settle]);
     c.handle(short, base);
     const f = c.handle({ t: 'audio', clip }, { ...base, online: false });
-    expect(kinds(f)).toEqual(['show']);
+    expect(kinds(f)).toEqual(['show', 'settle']);
   });
 
   it('missing transcribe support warns', () => {
@@ -239,5 +247,67 @@ describe('cancel', () => {
     const out = c.handle({ t: 'hello' }, withDraft('d1'));
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ t: 'show', state: 'review', draftId: 'd1' });
+  });
+});
+
+describe('return to the start screen', () => {
+  it('not understood, offline, private, no voice, cancelled and saved each schedule a return', () => {
+    const endings: Effect[][] = [];
+    const a = createBoxController();
+    a.handle(short, base);
+    a.handle({ t: 'audio', clip }, base);
+    endings.push(a.handle({ t: 'failed' }, base));
+    const b = createBoxController();
+    b.handle(short, base);
+    endings.push(b.handle({ t: 'audioFailed' }, base));
+    endings.push(createBoxController().handle(short, { ...base, online: false }));
+    endings.push(createBoxController().handle(short, { ...base, book: 'private' }));
+    endings.push(createBoxController().handle(short, { ...base, transcribeAvailable: false }));
+    endings.push(createBoxController().handle(long, base));
+    const c = createBoxController();
+    c.handle({ t: 'context' }, withDraft('d1'));
+    c.handle(short, withDraft('d1'));
+    endings.push(c.handle({ t: 'saved', balance: '$ 7.000' }, withDraft('d1')));
+    for (const e of endings) expect(e).toContainEqual(settle);
+  });
+
+  it('the return shows the start screen without a button press', () => {
+    const c = createBoxController();
+    c.handle(short, base);
+    c.handle({ t: 'audio', clip }, base);
+    const token = tokenOf(c.handle({ t: 'failed' }, base));
+    expect(c.handle({ t: 'settle', token }, base)).toEqual([idleCard]);
+    expect(c.phase).toBe('idle');
+  });
+
+  it('after saving, the return goes to the start screen', () => {
+    const c = createBoxController();
+    c.handle({ t: 'context' }, withDraft('d1'));
+    c.handle(short, withDraft('d1'));
+    const token = tokenOf(c.handle({ t: 'saved', balance: '$ 7.000' }, withDraft('d1')));
+    expect(c.handle({ t: 'settle', token }, base)).toEqual([idleCard]);
+  });
+
+  it('a press before the return wins and the stale return is ignored', () => {
+    const c = createBoxController();
+    const token = tokenOf(c.handle(short, { ...base, online: false }));
+    expect(c.handle(short, base)[0]).toEqual({ t: 'send', cmd: 'listen' });
+    expect(c.handle({ t: 'settle', token }, base)).toEqual([]);
+    expect(c.phase).toBe('listening');
+  });
+
+  it('a disconnect drops the pending return', () => {
+    const c = createBoxController();
+    const token = tokenOf(c.handle(long, base));
+    c.handle({ t: 'disconnected' }, base);
+    expect(c.handle({ t: 'settle', token }, base)).toEqual([]);
+  });
+
+  it('screens that wait for the person never schedule a return', () => {
+    const c = createBoxController();
+    expect(c.handle({ t: 'context' }, base)).not.toContainEqual(settle);
+    expect(c.handle({ t: 'context' }, withDraft('d1'))).not.toContainEqual(settle);
+    expect(c.handle({ t: 'context' }, withDraft('d2', { confirmable: false }))).not.toContainEqual(settle);
+    expect(c.handle(short, base)).not.toContainEqual(settle);
   });
 });

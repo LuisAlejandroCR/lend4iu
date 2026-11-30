@@ -48,7 +48,8 @@ export type ControllerEvent =
   | { readonly t: 'saved'; readonly balance?: string }
   | { readonly t: 'saveFailed' }
   | { readonly t: 'disconnected' }
-  | { readonly t: 'hello' };
+  | { readonly t: 'hello' }
+  | { readonly t: 'settle'; readonly token: number };
 
 export type Effect =
   | { readonly t: 'send'; readonly cmd: 'listen' | 'stop' }
@@ -61,7 +62,9 @@ export type Effect =
     }
   | { readonly t: 'transcribe'; readonly clip: AudioClip }
   | { readonly t: 'confirm'; readonly draftId: string }
-  | { readonly t: 'cancel'; readonly draftId: string | null };
+  | { readonly t: 'cancel'; readonly draftId: string | null }
+  /** Feed back `{ t: 'settle', token }` after `ms`; the controller ignores it if any other event came first. */
+  | { readonly t: 'settle'; readonly ms: number; readonly token: number };
 
 type Phase = 'idle' | 'listening' | 'awaiting_audio' | 'transcribing' | 'saving';
 
@@ -69,6 +72,9 @@ export interface BoxController {
   handle(event: ControllerEvent, ctx: BoxContext): Effect[];
   readonly phase: Phase;
 }
+
+/** How long an ending card (saved, not understood, offline, cancelled…) stays before the box returns to the start screen. */
+export const SETTLE_MS = 4000;
 
 function warn(state: BoxState, title: BoxTextKey): Effect {
   return { t: 'show', state, title: { key: title } };
@@ -78,6 +84,11 @@ export function createBoxController(): BoxController {
   let phase: Phase = 'idle';
   let shownDraft: string | null = null;
   const confirmed = new Set<string>();
+  let token = 0;
+
+  function ending(...shown: Effect[]): Effect[] {
+    return [...shown, { t: 'settle', ms: SETTLE_MS, token }];
+  }
 
   function resync(ctx: BoxContext): Effect[] {
     if (ctx.hasDraft && ctx.draftId !== null && ctx.confirmable && !confirmed.has(ctx.draftId)) {
@@ -120,9 +131,9 @@ export function createBoxController(): BoxController {
       }
       return resync(ctx);
     }
-    if (ctx.book === 'private') return [warn('warn', 'box.private')];
-    if (!ctx.online) return [warn('warn', 'box.offline')];
-    if (!ctx.transcribeAvailable) return [warn('warn', 'box.noTranscribe')];
+    if (ctx.book === 'private') return ending(warn('warn', 'box.private'));
+    if (!ctx.online) return ending(warn('warn', 'box.offline'));
+    if (!ctx.transcribeAvailable) return ending(warn('warn', 'box.noTranscribe'));
     phase = 'listening';
     return [{ t: 'send', cmd: 'listen' }, { t: 'show', state: 'listening', title: { key: 'box.listening' }, body: { key: 'box.listeningHint' } }];
   }
@@ -134,23 +145,23 @@ export function createBoxController(): BoxController {
     shownDraft = null;
     const out: Effect[] = [];
     if (wasListening) out.push({ t: 'send', cmd: 'stop' });
-    out.push({ t: 'cancel', draftId: ctx.draftId }, warn('idle', 'box.cancelled'));
-    return out;
+    out.push({ t: 'cancel', draftId: ctx.draftId });
+    return [...out, ...ending(warn('idle', 'box.cancelled'))];
   }
 
   function audio(clip: AudioClip, ctx: BoxContext): Effect[] {
     if (phase !== 'listening' && phase !== 'awaiting_audio') return [];
     if (ctx.book === 'private') {
       phase = 'idle';
-      return [warn('warn', 'box.private')];
+      return ending(warn('warn', 'box.private'));
     }
     if (!ctx.online) {
       phase = 'idle';
-      return [warn('warn', 'box.offline')];
+      return ending(warn('warn', 'box.offline'));
     }
     if (!ctx.transcribeAvailable) {
       phase = 'idle';
-      return [warn('warn', 'box.noTranscribe')];
+      return ending(warn('warn', 'box.noTranscribe'));
     }
     phase = 'transcribing';
     return [warn('thinking', 'box.thinking'), { t: 'transcribe', clip }];
@@ -161,6 +172,12 @@ export function createBoxController(): BoxController {
       return phase;
     },
     handle(event, ctx) {
+      if (event.t === 'settle') {
+        if (event.token !== token || phase !== 'idle') return [];
+        token++;
+        return resync(ctx);
+      }
+      token++;
       switch (event.t) {
         case 'button':
           return event.press === 'short' ? shortPress(ctx) : longPress(ctx);
@@ -169,7 +186,7 @@ export function createBoxController(): BoxController {
         case 'audioFailed':
           if (phase === 'listening' || phase === 'awaiting_audio') {
             phase = 'idle';
-            return [warn('error', 'box.notUnderstood')];
+            return ending(warn('error', 'box.notUnderstood'));
           }
           return [];
         case 'context':
@@ -179,14 +196,14 @@ export function createBoxController(): BoxController {
         case 'failed':
           if (phase !== 'transcribing') return [];
           phase = 'idle';
-          return [warn('error', 'box.notUnderstood')];
+          return ending(warn('error', 'box.notUnderstood'));
         case 'saved': {
           if (phase !== 'saving') return [];
           phase = 'idle';
           shownDraft = null;
           const body: BoxText =
             event.balance === undefined ? { key: 'box.saved' } : { key: 'box.saved', params: { balance: event.balance } };
-          return [{ t: 'show', state: 'saved', title: body }];
+          return ending({ t: 'show', state: 'saved', title: body });
         }
         case 'saveFailed': {
           if (phase !== 'saving') return [];
