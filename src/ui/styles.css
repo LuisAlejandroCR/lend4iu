@@ -749,3 +749,15 @@ body { overflow-x:clip; }
 @media (min-width:44.01rem) and (max-width:1180px) {
   .notebook.with-beside .nb-beside:has(.vbox) { display:block; position:static; width:14rem; margin:0 auto .75rem; filter:none; }
 }
+
+/* Pass 13: the logo hummingbird everywhere (lines, box screen, header, footer); the slip clears the box. */
+.nb-bird { height:auto !important; width:3.4rem; margin-top:-1.1rem; object-fit:contain; }
+@media (min-width:44.01rem) { .nb-bird { width:3.8rem; } }
+.bs-bird { width:62%; height:auto; align-self:center; margin-top:auto; filter:brightness(1.15); }
+.brand-bird { width:2.1rem; height:auto; }
+.app-footer { display:flex; align-items:center; justify-content:center; gap:.5rem; }
+.footer-bird { width:1.6rem; height:auto; opacity:.9; }
+@media (min-width:44.01rem) {
+  .notebook.with-beside .nb-float:not(.solo) { right:calc(4vw + clamp(13rem,15vw,17rem) + 2.5rem); }
+}
+.nb-beside .bs-bird, .bs-bird { width:auto !important; max-width:52%; max-height:34%; margin:auto auto .4rem; }

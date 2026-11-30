@@ -398,7 +398,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
 
 
       </main>
-      <p class="app-footer">{t('appFooter')}</p>
+      <p class="app-footer"><img class="footer-bird" src="/brand-bird.png" alt="" width="28" height="27" />{t('appFooter')}</p>
 
       {showCover && (
         <PrivateCover labels={{ label: t('privateCoverLabel'), tag: t('privateCoverTag'), caption: t('privateCoverCaption') }} onDone={() => setShowCover(false)} />

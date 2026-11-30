@@ -17,17 +17,7 @@ const ACCENT: Record<BoxCard['state'], string> = {
 };
 
 function Hummingbird() {
-  return (
-    <svg class="bs-bird" viewBox="0 0 120 70" aria-hidden="true" fill="none" stroke="#F1BC9F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M20 40 C34 28 52 26 66 32 C76 36 84 34 90 28" />
-      <path d="M90 28 C94 24 98 24 102 26 L116 22 L104 30 C100 34 94 34 90 28" />
-      <path d="M66 32 C60 18 48 8 34 6 C42 14 48 22 52 30" />
-      <path d="M62 34 C66 22 76 12 90 8 C84 16 78 24 74 34" />
-      <path d="M20 40 C12 46 8 54 6 64 C16 58 24 52 32 46" />
-      <path d="M40 46 C48 52 60 52 70 44" />
-      <circle cx="96" cy="26" r="1.6" fill="#1E2430" />
-    </svg>
-  );
+  return <img class="bs-bird" src="/brand-bird.png" alt="" aria-hidden="true" draggable={false} />;
 }
 
 export interface VirtualControls {
