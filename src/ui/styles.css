@@ -620,3 +620,17 @@ body { overflow-x:clip; }
   .nb-compose input { padding-right:.9rem; }
   .nb-compose button.primary { position:static; }
 }
+
+/* Pass 10: the connected USB box stands on the counter to the right of the book (reference «Prompt 6»). */
+.nb-scene { position:relative; }
+.nb-beside { display:none; }
+@media (min-width:44.01rem) {
+  .notebook.with-beside .nb-cover { width:min(66vw,60rem); margin-right:13rem; }
+  .notebook.with-beside .nb-beside { display:block; position:absolute; right:max(0rem, calc(50% - 31rem - 13rem + 1rem)); bottom:0; width:12rem; z-index:3; filter:drop-shadow(0 18px 18px #00000080); }
+}
+/* Empty book: a blank page waiting on the counter, with the hint handwritten. */
+.notebook > .hint { align-self:center; margin:auto; padding:3rem 2.5rem; width:min(30rem,86vw); box-sizing:border-box; text-align:center;
+  color:#4c302d; font:1.5rem/1.4 var(--hand); border-radius:.4rem; transform:rotateX(12deg) rotate(-1deg);
+  background: linear-gradient(90deg,#c9d0d68c 1px,transparent 1px) 0 0/1.25rem 1.25rem, linear-gradient(#c9d0d68c 1px,transparent 1px) 0 .62rem/1.25rem 1.25rem, #f6ecdc;
+  box-shadow:0 24px 40px #00000073; }
+@media (min-width:44.01rem) { .notebook:has(> .hint) { align-items:center; justify-content:center; } }

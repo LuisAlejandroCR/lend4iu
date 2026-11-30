@@ -184,5 +184,8 @@ export const en: Record<MessageKey, string> = {
   sheetAsk: 'Confirm?',
   sheetEdit: 'Edit',
   notebookPending: '{balance} owed',
+  privateCoverLabel: 'Private notebook, locked',
+  privateCoverTag: 'Private · this device only',
+  privateCoverCaption: 'This notebook never leaves this device.',
   loadError: 'Could not open the notebook on this device.',
 };

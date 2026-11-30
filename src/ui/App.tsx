@@ -1,7 +1,7 @@
 // App.tsx: single-page shell — header, capture, review form, customers and detail, confirm dialogs.
 // All dependencies (store, extractor, id source, store opener) are injected so tests and e2e can drive it.
 
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { balanceOf, emptyLedger, type LedgerState, type Movement } from '../ledger/ledger.js';
 import { buildDraft, parseSuggestion } from '../ledger/suggestion.js';
 import type { BookId, LedgerStore } from '../storage/types.js';
@@ -14,6 +14,9 @@ import { ErrorBoundary } from './ErrorBoundary.js';
 import { ReviewForm, parseAmountText, type DraftInit, type StatusTone } from './ReviewForm.js';
 import { NotebookView } from './NotebookView.js';
 import { downloadCsv } from './csv.js';
+import { mirrorBox, type BoxCard } from './boxMirror.js';
+import { BoxScreen } from './BoxScreen.js';
+import { PrivateCover } from './PrivateCover.js';
 import { VoiceControl } from './VoiceControl.js';
 import { BoxPanel, type BoxLike } from './BoxPanel.js';
 import { useBox } from './useBox.js';
@@ -36,7 +39,13 @@ export interface AppProps {
 type Pending = { readonly type: 'reverse'; readonly target: Movement } | { readonly type: 'reset' } | null;
 
 export function App({ store: initialStore, extractor, lang: initialLang, openStore, newId = randomId, voicePlatform, box: boxProp }: AppProps) {
-  const [box] = useState<BoxLike>(() => boxProp ?? new BoxConnection());
+  const [realBox] = useState<BoxLike>(() => boxProp ?? new BoxConnection());
+  // Everything talks to the mirrored box, so the web can draw exactly what the device shows.
+  const mirror = useMemo(() => mirrorBox(realBox), [realBox]);
+  const box = mirror.box;
+  const [boxCard, setBoxCard] = useState<BoxCard | null>(mirror.current());
+  useEffect(() => { setBoxCard(mirror.current()); return mirror.subscribe(setBoxCard); }, [mirror]);
+  const [showCover, setShowCover] = useState(false);
   const [boxStatus, setBoxStatus] = useState<string>(box.status);
   const [reviewSig, setReviewSig] = useState<string | null>(null);
   const [store, setStore] = useState(initialStore);
@@ -163,7 +172,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       });
       if (built.customer.status === 'ambiguous') say('msgAmbiguous', 'info');
       else if (notFoundRef) say('msgNotFound', 'info', { name: notFoundRef });
-      else say('msgProposed', 'info');
+      else setStatus({ key: null, params: {}, tone: 'info' });
       return 'proposed';
     } catch {
       if (stale()) return 'none';
@@ -177,6 +186,12 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
         setProposing(false);
       }
     }
+  }
+
+  async function submitTyped() {
+    const sent = text;
+    const outcome = await propose();
+    if (outcome === 'proposed') setText((current) => (current === sent ? '' : current));
   }
 
   async function proposeSpoken(phrase: string, amountOnly: boolean, signal: AbortSignal): Promise<'proposed' | 'unusable' | 'none'> {
@@ -212,6 +227,7 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
     try {
       const next = await openStore(book);
       setStore(next);
+      if (book === 'private') setShowCover(true);
       setDraft(null);
       setPageId(null);
       setStatus({ key: null, params: {}, tone: 'info' });
@@ -329,13 +345,13 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
       <main>
         <h1 class="sr-only">{t('appTitle')}</h1>
         <ErrorBoundary message={t('renderError')}>
-          <NotebookView ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
+          <NotebookView beside={boxStatus === 'connected' ? <BoxScreen card={boxCard} /> : null} ledger={ledger} customerId={draft?.customerId || pageId} t={t} lang={lang} book={store.book} onSelect={setPageId} onReverse={(target) => setPending({ type: 'reverse', target })}
             onNew={manualClick}
           dock={<>
               <VoiceControl variant="dock" extractor={extractor} book={store.book} lang={lang} t={t} online={online} compact={!!draft} contextKey={`${voiceEpoch}:${pending?.type ?? 'none'}`}
                 {...(voicePlatform ? { platform: voicePlatform } : {})}
                 getReview={() => voiceReview.current} propose={async (...args) => { await proposeSpoken(...args); }} cancel={() => setDraft(null)} />
-              <form class="nb-compose" data-testid="capture-shell" aria-labelledby="capture-title" onSubmit={(event) => { event.preventDefault(); void propose(); }}>
+              <form class="nb-compose" data-testid="capture-shell" aria-labelledby="capture-title" onSubmit={(event) => { event.preventDefault(); void submitTyped(); }}>
                 <h2 id="capture-title" class="sr-only">{t('captureTitle')}</h2>
                 <label for="capture-input" class="sr-only">{t('captureLabel')}</label>
                 <input id="capture-input" type="text" autocomplete="off" enterkeyhint="send" data-testid="capture-input" placeholder={t('captureLabel')}
@@ -363,12 +379,17 @@ export function App({ store: initialStore, extractor, lang: initialLang, openSto
             draft={draft ? { customerId: draft.customerId, kind: draft.kind, origin: draft.origin,
               amountCop: ((p) => (p.status === 'ok' ? p.value : null))(parseAmountText(draft.amountText)) } : null} />
         </ErrorBoundary>
+        <p class="sr-only" role="status" aria-live="polite" data-testid="draft-ready">{draft && draft.origin !== 'manual' ? t('reviewTitle') : ''}</p>
         <div role="status" aria-live="polite" class={`status ${status.tone}${statusText ? '' : ' empty'}`} data-testid="save-status"><span key={statusText}>{statusText}</span></div>
 
 
 
       </main>
       <p class="app-footer">{t('appFooter')}</p>
+
+      {showCover && (
+        <PrivateCover labels={{ label: t('privateCoverLabel'), tag: t('privateCoverTag'), caption: t('privateCoverCaption') }} onDone={() => setShowCover(false)} />
+      )}
 
       <ConfirmDialog
         open={pending !== null}

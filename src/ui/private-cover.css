@@ -1,0 +1,149 @@
+/* private-cover.css: styles for the private notebook cover overlay (leather, band, brass lock, label, open swing). */
+.private-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  cursor: pointer;
+  background:
+    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.07) 0 2px, transparent 2px 9px),
+    linear-gradient(180deg, #8a6540, #6b4a2c 60%, #573a21);
+  outline: none;
+  opacity: 1;
+  transition: opacity 0.3s ease 0.6s;
+}
+.private-cover:focus-visible .pc-book {
+  outline: 3px solid #fffaf6;
+  outline-offset: 6px;
+}
+.private-cover.opening {
+  opacity: 0;
+}
+.pc-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.4rem;
+  width: min(34rem, 78vw);
+  perspective: 1400px;
+}
+.pc-book {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  transform: rotateX(18deg);
+  transform-style: preserve-3d;
+  filter: drop-shadow(0 1.4rem 1.2rem rgba(0, 0, 0, 0.45));
+}
+.pc-pages {
+  position: absolute;
+  inset: 2% 0 2% 2%;
+  border-radius: 0.3rem 0.8rem 0.8rem 0.3rem;
+  background: repeating-linear-gradient(180deg, #e9dcc5 0 3px, #d6c7ac 3px 4px);
+  box-shadow: inset 0 0 0 1px #c9b999;
+}
+.pc-cover {
+  position: absolute;
+  inset: 0;
+  border-radius: 0.4rem 0.9rem 0.9rem 0.4rem;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.07), transparent 45%),
+    repeating-radial-gradient(circle at 60% 40%, rgba(0, 0, 0, 0.05) 0 1px, transparent 1px 3px),
+    linear-gradient(135deg, #3b2a20, #2a1d16);
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.25),
+    inset 0.6rem 0 0.8rem -0.4rem rgba(0, 0, 0, 0.55),
+    inset -0.2rem -0.3rem 0.8rem rgba(0, 0, 0, 0.35);
+  transform-origin: left center;
+  transform: rotateY(0deg);
+  backface-visibility: hidden;
+}
+.opening .pc-cover {
+  transform: rotateY(-155deg);
+  transition: transform 0.9s cubic-bezier(0.5, 0.05, 0.3, 1);
+}
+.pc-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 14%;
+  width: 6%;
+  background: linear-gradient(90deg, #120c09, #1c1410 50%, #120c09);
+  box-shadow: 0 0 0.4rem rgba(0, 0, 0, 0.6);
+}
+.pc-label {
+  position: absolute;
+  left: 12%;
+  top: 22%;
+  width: 54%;
+  padding: 0.7rem 0.9rem;
+  background: #f6ecdc;
+  color: #6b3b32;
+  font-family: 'Segoe Script', 'Bradley Hand', 'Comic Sans MS', cursive;
+  font-size: clamp(0.85rem, 2.6vw, 1.25rem);
+  line-height: 1.25;
+  text-align: center;
+  transform: rotate(-3deg);
+  clip-path: polygon(0 4%, 6% 0, 14% 5%, 24% 0, 36% 4%, 50% 0, 64% 5%, 78% 0, 90% 4%, 100% 0, 98% 50%, 100% 96%, 88% 100%, 72% 95%, 56% 100%, 40% 96%, 24% 100%, 10% 95%, 0 100%, 2% 50%);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.4);
+}
+.pc-clasp {
+  position: absolute;
+  right: -0.15rem;
+  top: 44%;
+  width: 0.7rem;
+  height: 1.6rem;
+  border-radius: 0.2rem;
+  background: linear-gradient(90deg, #b8923c, #8a6a2a);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.pc-lock {
+  position: absolute;
+  right: -0.9rem;
+  top: calc(44% + 1.2rem);
+  width: clamp(1.6rem, 6vw, 2.4rem);
+  height: auto;
+  filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.5));
+  transform-origin: 50% 0;
+  animation: pc-swing 2.2s ease-in-out infinite;
+}
+.pc-caption {
+  margin: 0;
+  padding: 0.55rem 1.1rem;
+  border-radius: 999px;
+  background: #fffaf6e8;
+  color: #4c302d;
+  font-size: clamp(0.85rem, 3.2vw, 1rem);
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+@keyframes pc-swing {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pc-lock {
+    animation: none;
+  }
+  .opening .pc-cover {
+    transition: none;
+  }
+  .private-cover {
+    transition: none;
+  }
+}
+
+/* Same blurred shop photo as the notebook scene, so the locked book rests on the real counter. */
+.private-cover {
+  background:
+    radial-gradient(70% 60% at 50% 55%, #00000000 35%, #140c08a6 100%),
+    url('/notebook/plate-2.webp') center 65% / cover no-repeat,
+    #3a2619;
+}

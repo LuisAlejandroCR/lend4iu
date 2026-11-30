@@ -182,6 +182,9 @@ export const es = {
   sheetAsk: '¿Confirmo?',
   sheetEdit: 'Corregir',
   notebookPending: '{balance} pendiente',
+  privateCoverLabel: 'Libreta privada, cerrada con candado',
+  privateCoverTag: 'Privada · solo en este equipo',
+  privateCoverCaption: 'Esta libreta nunca sale del equipo.',
   loadError: 'No se pudo abrir la libreta en este dispositivo.',
 } as const;
 

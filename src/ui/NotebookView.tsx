@@ -33,6 +33,8 @@ interface Props {
   readonly dock?: ComponentChildren;
   /** Small print under the dock: examples, AI status, privacy notice. */
   readonly dockNotes?: ComponentChildren;
+  /** Shown next to the book (the connected USB box's screen). */
+  readonly beside?: ComponentChildren;
 }
 
 /** Blurred shop photos in public/notebook; one per customer page, cross-faded. */
@@ -64,7 +66,7 @@ function Hummingbird({ class: cls }: { class: string }) {
   );
 }
 
-export function NotebookView({ ledger, customerId, draft, t, lang, book, onSelect, onReverse, onNew, floating, dock, dockNotes }: Props) {
+export function NotebookView({ ledger, customerId, draft, t, lang, book, onSelect, onReverse, onNew, floating, dock, dockNotes, beside }: Props) {
   const [filter, setFilter] = useState<LineFilter>('all');
   const seen = useRef<Set<string> | null>(null);
   // Snapshot of the book as it was loaded: the first ledger that arrives after mount or after a book switch.
@@ -104,7 +106,7 @@ export function NotebookView({ ledger, customerId, draft, t, lang, book, onSelec
   const kindWord = (k: MovementKind | '') => (k === 'charge' ? t('kindCharge') : k === 'payment' ? t('kindPayment') : '¿?');
 
   return (
-    <section class="notebook" data-testid="notebook" aria-labelledby="nb-title">
+    <section class={beside ? 'notebook with-beside' : 'notebook'} data-testid="notebook" aria-labelledby="nb-title">
       <h2 id="nb-title" class="sr-only">{t('notebookTitle')}</h2>
       <div class="nb-plates" aria-hidden="true" data-plate={plate}>
         {Array.from({ length: PLATE_COUNT }, (_, i) => (
@@ -115,6 +117,7 @@ export function NotebookView({ ledger, customerId, draft, t, lang, book, onSelec
         <p key="empty" class="hint">{t('noCustomers')}</p>
       ) : (
         <div key="scene" class="nb-scene">
+          {beside && <div class="nb-beside">{beside}</div>}
           <div class="nb-cover">
             <nav class="nb-tabs" aria-label={t('notebookPages')}>
               {ledger.customers.map((c) => (
